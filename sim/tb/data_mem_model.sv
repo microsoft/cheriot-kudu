@@ -722,9 +722,25 @@ module data_mem_model import kudu_dv_pkg::*; # (
   // 
 
   logic [17:0] intr_vec;
+  logic        debug_req_rand;
   logic        irq_state;
 
-  assign irq = {18{intr_enable}} & intr_vec; 
+  // drive the DUT from a clocked process so stimulus changes only in the NBA region of a clock
+  // edge (Verilator lets same-edge flops see NBAs/assignments made by @(posedge clk) coroutines)
+  logic [17:0] intr_vec_q;
+  logic        debug_req_rand_q;
+
+  always_ff @(posedge clk, negedge rst_n) begin
+    if (~rst_n) begin
+      intr_vec_q       <= 18'h0;
+      debug_req_rand_q <= 1'b0;
+    end else begin
+      intr_vec_q       <= intr_vec;
+      debug_req_rand_q <= debug_req_rand;
+    end
+  end
+
+  assign irq = {18{intr_enable}} & intr_vec_q;
 
   initial begin
     int nwait;
@@ -763,10 +779,9 @@ module data_mem_model import kudu_dv_pkg::*; # (
   //
   // Debug request generaton
   //
-  logic debug_req_rand;
   logic dbg_state;
 
-  assign debug_req = debug_req_mmio | (dbg_req_enable & debug_req_rand);
+  assign debug_req = debug_req_mmio | (dbg_req_enable & debug_req_rand_q);
 
   initial begin
     int nwait;
