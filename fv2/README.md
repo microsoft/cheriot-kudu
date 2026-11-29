@@ -575,7 +575,7 @@ have been caught: Sail decoded whatever bits Kudu issued.
 |---|---|---|
 | f1_lane | fetch_fifo64 slot 1, pc[2:1] == 1, 32-bit insn takes rdata128[95:64] instead of [79:48] | BMC: Fetch_Iss1 (depth 7), Fetch_Iss0 (8), Inv_G_FS0D[0] (7) |
 
-### 5.3 Stage 3 method (liveness; in preparation)
+### 5.3 Stage 3 method (liveness)
 
 Stage 2 is a safety result: every step Kudu makes is a spec step. A core
 that hangs passes it vacuously. Stage 3 shows that Kudu keeps stepping.
@@ -589,30 +589,68 @@ saturating harness counter, and proven with the stage-1/2 machinery. The
 unbounded forms (s_eventually, +define+E2E_LIVE_NATIVE) are kept for
 Jasper's liveness engines and for the mutants.
 
+**Bounded response implies s_eventually.** Live_<name> proven for unbounded
+time means that on every reachable trace DONE (or the end of WAIT) comes
+within B cycles, which is strictly stronger than s_eventually. That the
+native forms stay undetermined (Jasper's liveness engines make no progress
+on this cone: Live_EvProgress reaches bound 1 in an hour) does not weaken
+the result; they are only a cross-check. The argument rests on:
+
+- the counters: each saturates and is wider than its bound (LV_DWELLW 16
+  bits for the global lemmas, B <= 14900), so a count cannot wrap past B;
+- the environment assumptions of §4.4 (bounded bus latency, interrupt lines
+  held until taken): liveness holds only under them, which is why review 1
+  gap 6 (below) drops Env_IrqHeld;
+- non-vacuity: the assumptions must not cut off the traces on which the
+  design would hang. The Cov_Live_* covers and the deadlock mutants (3c),
+  each killed by its bounded lemma, check this.
+
 check/live.sv (included by top.sv only with +define+E2E_LIVE). LV_DWELL
 counts consecutive cycles in which WAIT holds and DONE has not happened,
 asserts Live_<name>: count < B, and covers count == B/2 (Cov_Live_<name>):
 
-| Property | WAIT | DONE | B (first estimate) |
+| Property | WAIT | DONE | B |
 |---|---|---|---|
-| Live_Progress | not (SLEEP and no interrupt pending) | non-shadow spec step (s0_upd or s1_upd) | 160 (LV_B_PROG) |
-| Live_StepK | same | any issue (s0_step or s1_step); Kudu-only cone | 160 |
-| Live_D_Shadow | shadow_q (trap taken, squashed instructions in flight) | cmt_flush | 96 |
-| Live_Irq | issuer handle_irq (pending and enabled) | s0_irq | 160 (LV_B_IRQ) |
+| Live_Progress | not (SLEEP and no interrupt pending) | non-shadow spec step (s0_upd or s1_upd) | 14900 (LV_B_PROG) |
+| Live_StepK | same | any issue (s0_step or s1_step); Kudu-only cone | 14000 (LV_B_STEP) |
+| Live_D_Shadow | shadow_q (trap taken, squashed instructions in flight) | cmt_flush | 800 |
+| Live_Irq | issuer handle_irq (pending and enabled) | s0_irq | 14100 (LV_B_IRQ) |
 | Live_Wake | SLEEP and irq_pending implies not SLEEP next cycle | | 1 |
 | Live_D_Boot/Flush/Special | RESET/BOOT_SET, CMT_FLUSH, ISSUE_SPECIAL | | 3 / 2 / 2 |
 | Live_D_Trvk | WAIT_TRVK | | 8 |
 | Live_D_TrvkO | trvk_outstanding (high through back-to-back CLCs) | a lookup leaves stage 2 (clc_valid_q[2]) | 4 |
-| Live_D_Cmt0, D_Final | WAIT_CMT0, WAIT_FINAL (scoreboard drain) | | 96 |
+| Live_D_Cmt0, D_Final | WAIT_CMT0, WAIT_FINAL (scoreboard drain) | | 800 |
+| Live_D_Cmt0E, D_FinalE | the same with an empty scoreboard (only trvk lookups left) | | 8 |
 | Live_D_WCmplx, D_Cpx | WAIT_CMPLX; cmplx_unit busy | ; cmplx_instr_done | 32 |
 | Live_D_Fetch | DECODE, no ir0 | | 16 |
-| Live_D_Issue | DECODE with ir0 (hazard / full scoreboard) | a step, handle_special or cmt_err | 96 |
+| Live_D_Issue | DECODE with ir0 (hazard / full scoreboard) | a step, handle_special or cmt_err | 800 |
+| Live_D_IssueE | the same with an empty scoreboard | the same | 16 |
 | Live_D_SbdHd | scoreboard head valid | head dequeued or flush | 96 |
 | Live_D_HdA0, D_HdA1, D_HdLs, D_HdMul | split of D_SbdHd for induction: head valid, its pl bit (alu0, alu1, ls, mult) set, no latched commit error | head dequeued or flush | 16, 16, 48, 48 |
 | Live_D_CmtErr | latched commit error (cmt_err_q) | flush | 16 |
-| Live_D_Lsq | follower LSQ not empty | lsq_go, a commit or a flush (the head can wait behind a divide at the scoreboard head) | 64 |
+| Live_D_Lsq | follower LSQ not empty | lsq_go, a commit or a flush (the head can wait behind a divide at the scoreboard head) | 100 |
 | Live_D_Lsu | LSU outstanding_resp_q | lsu_resp_valid | 12 |
 | Live_D_Div | divider not idle | MD_FINISH (about 37 cycles worst case) | 40 |
+
+The 800 bounds and the global ones use wider counters (LV_DWELLW: 10 and
+16 bits). Stage 3a ran with +define+LV_B_*=160; the defaults above follow
+from the ranking lemmas below.
+
+**Helper lemmas (Live_R_*).** Most dwell lemmas are not inductive on their
+own. They are proven from relational lemmas over the dwell counters and
+design state:
+
+| Lemma(s) | Statement |
+|---|---|
+| R_HdPl, R_HdA0/A1/Ls/Mul, R_HdErr, R_HdMulDiv | the head has one pipeline bit; D_SbdHd's count equals the per-pipeline count (or D_CmtErr + 48 for an erroring head) |
+| R_LsqHd | D_Lsq <= D_SbdHd + 2 (every LSQ entry has a scoreboard entry) |
+| R_SbdN | scoreboard count n <= 8, head valid iff n != 0 |
+| R_Cmt0Rk/Tl, R_FinalRk/Tl, R_IssRk/Tl | ranking of the drain: count <= D_SbdHd + 96 * (8 - n) while n != 0, <= 769 + D_*E once empty |
+| R_ShRk/Tl | the same for the trap shadow over the non-shadow entries, then D_CmtErr |
+| R_IssWr, R_IssTr, R_IssRdy | with an empty scoreboard every write reservation is held by an in-flight writer that still owns its WAW token (lv_tok: wb_fwd_valid_q, the waw_fifo bit, or the mult ex2_fwd_ok), and every tag-revocation reservation of x_i by an in-flight capability load to x_i (LSQ, LSU or wb_fifo; lv_clcw) or the trvk stage; a shadow or erroring entry or a flush also counts. All pipelines are ready (for D_IssueE). R_IssWr/R_IssTr were found as 2-induction steps (step template: every proven assert assumed for 2 cycles) and then proven from reset |
+| R_StepFl, R_StepNl, R_StepPh, R_StepP | issuer phase ranking between steps: after a flush or a non-step special case the issuer moves only forward through a fixed table of at most 16 phases |
+| R_StepRk | StepK <= current phase dwell + 801 * phases so far (each phase < 800) |
+| R_IrqStep, R_ProgSh, R_ProgSt | Irq <= StepK + 2; Progress <= D_Shadow + 1 in a trap shadow, <= StepK + 802 outside it |
 
 The only exempt state is WFI asleep with no interrupt pending
 (cs_registers irq_pending); Live_Wake shows that it ends as soon as one is
@@ -634,15 +672,42 @@ Plan:
   Kudu-local helpers and proven with all of them, in 17-45 minutes). This
   pulls the spec into the cone and needs about 110 GB. If a lemma still
   does not converge, add a finer dwell lemma (e.g. D_SbdHd is split by the
-  head's pipeline: D_HdA0/A1/Ls/Mul, D_CmtErr); Live_Progress then follows
-  from Live_StepK and Live_D_Shadow (after the flush every step is
-  non-shadow).
+  head's pipeline: D_HdA0/A1/Ls/Mul, D_CmtErr) or a Live_R_* relational or
+  ranking lemma (table above); Live_Progress then follows from Live_StepK
+  and Live_D_Shadow (after the flush every step is non-shadow). The order
+  list in the template is the assume-guarantee order (each lemma was proven
+  assuming only those before it); all 56 Live_* lemmas are proven.
 - 3c, flow/stage3_live_mut.tcl: deadlock mutants (TrvkStuck, CmplxNoDone,
   LsuNoResp, NoWake), each a stopat plus an assumption; each must be killed
-  by its listed Live_* properties, including the native s_eventually forms.
+  by its listed bounded Live_* properties (the native s_eventually forms
+  ran too, but stayed undetermined at bound 1 in every mutant).
 - Review 1 gap 6 (fv_review_1.md): also run 3a/3b without Env_IrqHeld for
   Live_Wake/Live_Irq (a line that drops before it is taken), and derive the
   spec mip from the irq_* inputs rather than from Kudu.
+
+Status (2026-11-28):
+
+- 3a done: 20/20 Live_* with no cex to depth 24 (s3bmc_20261127_162144),
+  after the D_TrvkO fix; 10 of 23 covers hit (most B/2 targets lie beyond
+  depth 24).
+- 3b done: all 56 Live_* lemmas proven for unbounded time from reset, in
+  the order of flow/stage3_live_prove.tcl (last: R_IssWr 1208 s, R_IssTr
+  187 s, then D_IssueE 500 s and D_Issue 114 s re-proven assuming them;
+  s3base_Iss_20261128_192051). Fixed counterexamples: CEX_TRIAGE.md §5.
+- 3c done on the lemmas of 2026-11-27: TrvkStuck (D_Trvk @17), LsuNoResp
+  (D_Lsu @18), NoWake (Wake @14), CmplxNoDone (D_WCmplx @41) all killed.
+
+Open:
+
+- rerun 3c against the final check/live.sv (several bounds have changed
+  since; the killing lemmas are expected to be unaffected);
+- reach the 13 missing covers (deeper BMC or a cover-only run with raised
+  bounds) as vacuity evidence for each bound;
+- review 1 gap 6 (no Env_IrqHeld, spec mip from the irq_* inputs);
+- write up the end-to-end argument: stage 2 (every Kudu step is a spec
+  step) plus stage 3 (a non-shadow spec step within LV_B_PROG cycles unless
+  asleep with nothing pending) gives observational equivalence with the
+  Sail model under the §4.4 environment.
 
 Known risk: if cmplx_unit's result ever arrived with lspl_rdy low in
 WAIT_CMPLX, the committer would pop it and cmplx_unit would hang
@@ -818,7 +883,7 @@ fv2/flow/mkrun.sh fv2/flow/stage3_live_bmc.tcl $R 80 180
 nohup $R/go.sh > $R/go.log 2>&1 &
 ```
 
-Override the bounds with +define+LV_B_PROG=<n> / LV_B_IRQ=<n> on the
+Override the bounds with +define+LV_B_PROG=<n> / LV_B_IRQ=<n> / LV_B_STEP=<n> on the
 harness analyze line of stage3_setup.tcl. The licence-free check of the
 stage-3 build is flow/check_pyslang.py -DE2E_LIVE -DE2E_LIVE_NATIVE (extra
 -D arguments are passed to slang). Stage 3 is closed when the §5 criteria

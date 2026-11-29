@@ -24,10 +24,19 @@ source $fv2Root/flow/stage3_setup.tcl
 reset ~rst_ni
 
 set helperRe {\.(Inv|Mem)_[A-Za-z0-9_]+$}
+# Assume-guarantee order: every lemma was proven assuming only lemmas
+# listed before it (R_* relational/ranking helpers and the D_*E tails sit
+# right before the dwell lemma they support; see live.sv).
 set order {
-  D_Lsu D_TrvkO D_Div D_Cpx D_CmtErr D_HdA0 D_HdA1 D_HdMul D_HdLs D_SbdHd D_Lsq
-  D_Boot D_Flush D_Special D_Trvk D_WCmplx D_Cmt0 D_Final D_Fetch D_Issue
-  Wake StepK D_Shadow Irq Progress
+  D_Lsu D_TrvkO D_Div D_Boot D_Flush D_Special D_Trvk D_Fetch Wake D_Cpx
+  D_WCmplx D_CmtErr
+  D_HdA0 D_HdA1 D_HdLs D_HdMul R_HdPl R_HdA0 R_HdA1 R_HdLs R_HdMul R_HdErr
+  R_HdMulDiv D_SbdHd R_LsqHd D_Lsq R_SbdN
+  R_Cmt0Rk D_Cmt0E R_Cmt0Tl D_Cmt0 R_FinalRk R_FinalTl D_FinalE D_Final
+  R_IssRk R_IssTl R_ShRk R_ShTl D_Shadow
+  R_IssRdy R_IssWr R_IssTr D_IssueE D_Issue
+  R_StepFl R_StepNl R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
+  R_ProgSh R_ProgSt Progress
 }
 
 set lives [s3props assert {\.Live_[A-Za-z0-9_]*$}]

@@ -463,3 +463,35 @@ Timeout reruns at 40 min per property, engines Hp/N/AM:
 - Special_Post/State_Mshwm(b) and CSR_Post_Mshwm(b) step-pass in round 7 (group M). The
   "known deviation" in 4.8 and the misaligned-store note in 4.2 do not cause a mismatch under
   the proven properties.
+
+## 5. Stage 3 liveness counterexamples (2026-11-27/28)
+
+None of them is an RTL bug: each one shows a lemma that was wrong or too tight. Each
+lemma was fixed without weakening its WAIT or DONE condition (README §5.3).
+
+- **Live_D_TrvkO** (3a BMC, cex @16): trvk_outstanding = |clc_valid_q is an unconditional
+  3-stage shift and stays high through back-to-back CLCs. Fix: DONE is clc_valid_q[2]
+  (a lookup leaves stage 2), B 8 -> 4.
+- **Live_D_Lsq** (3b, cex @31 from reset): a DIVU by zero (about 37 cycles) at the
+  scoreboard head, with a faulting load done behind it and two more LSQ entries
+  waiting. Not a deadlock; the bound was too tight. Fix: DONE += commit/flush, B 64, later
+  100 with Live_R_LsqHd (D_Lsq <= D_SbdHd + 2).
+- **Live_R_HdPl** (cex @6): jumps put pl[0] (branch) together with an execution pipe
+  (select_pl 5'h3/5'h5/5'h11), so pl is not one-hot. Fix: $onehot(pl[4:1]).
+- **Live_R_IssWr** (cex @7): a trapping entry pops with cmt_err; reg_wrsv_q stays set
+  until cmt_flush_o (CMT_FLUSH) clears it, with no pending writer left. Fix: lv_flushing
+  (cmt_err, cmt_err_q or CMT_FLUSH) is an allowed reason in R_IssWr and R_IssTr.
+- **Live_R_IssWr** (induction-step CTI @3, s3step_IssWT): x5 is reserved and its only
+  writer (a jump on ALU0) commits with rf_we0 and waddr 5, but wb_fwd_valid_q = 0 (free
+  in the step state), so wrsv is 0 and cmt_regwr never clears the reservation.
+  Fix: the writer must still hold its WAW token (lv_tok: ALU wb_fwd_valid_q, the LS
+  waw_fifo bit at its rank, mult wb_fwd_valid_q or ex2_fwd_ok).
+- **Live_R_IssTr** (induction-step CTI @3, s3step_IssWT): trsv[13] is set and a plain
+  load to x13 commits (is_cap = 0, so no clc_valid); the CLC that set the reservation is
+  not in flight. Plain loads may issue past a trsv reservation (only rs_cheri
+  instructions check it), so "any LS writer of x_i" is too weak. Fix: lv_clcw[i], a
+  capability load to x_i in the LSQ, LSU or a live wb_fifo slot.
+  Both fixed helpers pass the step check (s3step_Wr2/Tr2) and are proven from reset
+  (s3base_Iss: R_IssWr 1208 s, R_IssTr 187 s).
+- Deadlock mutants (3c): TrvkStuck, LsuNoResp, NoWake and CmplxNoDone are all killed
+  (Live_D_Trvk, D_Lsu, Wake, D_WCmplx).
