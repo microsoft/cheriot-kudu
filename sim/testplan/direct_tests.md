@@ -193,6 +193,7 @@ time of writing; the authoritative status is in the bug logs.
 | rtl_bug_fetch_err_pcc_top | 070 | 13 | stock, regr | PASS (070 Fixed) |
 | rtl_bug_step_ebreak_cause | 071 | 3 | stock, regr | PASS (071 Fixed) |
 | rtl_cov_step_trap | none (coverage) | 6 | stock, regr | PASS |
+| rtl_cov_misc_holes | none (coverage) | 6 | stock, regr | PASS |
 | rtl_bug_irq_withdraw | 072 | 2 | shadow (collide TB), post hook | DEFER (072 Waived) |
 | rtl_bug_dbg_req_withdraw | 073 | 2 | shadow (collide TB), post hook | DEFER (073 Waived) |
 | rtl_bug_rvfi_intr_stale_pc | 074 | 2 | shadow (RVFI dump), post hook | PASS (074 Fixed) |
@@ -278,6 +279,23 @@ output lines and the pre-fix symptom.
   Reuses the debug ROM and case framework of rtl_bug_step_ebreak_cause. Six
   runs: rv32, cheriot (PMODE=0) and cheri (PMODE=1), each with and without
   wait states.
+- **rtl_cov_misc_holes** (coverage test, no KUDU id): directed cases for
+  functional-coverage holes left by the random campaign. Cases 60-66 (both
+  ISAs): div/divu/rem/remu with divisors 0, 1, -1 and 7 and signed overflow,
+  with cpuctrl.data_ind_timing cleared and set; execute triggers on an aligned
+  instruction pair (both slots match); a trigger on an ebreak with ebreakm = 1
+  (TRIGGER, then EBREAK); halt requests issued 0-15 nops before an ebreak, a
+  triggered nop and a triggered ebreak; and a fetch fault taken inside the
+  debug ROM. Case 67 (RV32 ISA, simv32 and PMODE=0): data-cache-hit loads to
+  x16-x31 followed by another load/store, so the result is still forwarded
+  after its write reservation is cleared. Case 70 (CHERIoT only): auipcc under
+  PCCs bounded to 0x20000000-0x80000000 (cexp 0x08-0x0a). Its debug ROM is
+  rtl_bug_step_ebreak_cause's plus set/clear writes to dpc, dscratch0 and dscratch1
+  (PMODE=0 ROM) and a fetch-fault op. Closes **x_csr_addr_op** (debug CSRs),
+  **cp_dbg_entry_src**, **x_trap_dm**, **x_ind_timing_div**,
+  **x_div_op_completion**, **cp_brkpt_match**, **cp_fwd_wrsv_r*** pair_2 and
+  **cp_auipcc_pcc_cexp**. Six runs: rv32, cheriot (PMODE=0) and cheri
+  (PMODE=1), each with and without wait states.
 - **rtl_bug_dbg_req_withdraw** (KUDU-073, Waived): on the collide testbench, a
   debug_req pulse of 1–4 cycles fired 1–12 cycles after an arming store
   (48 combinations). Any halt taken must report cause HALTREQ; on HEAD every
@@ -496,3 +514,8 @@ rtl_cov_step_trap (6 runs, all PASS on HEAD) was then added as a coverage
 test for stepped traps; it is not tied to a KUDU id. The expected run_all
 totals become 168 runs: 150 PASS, 7 XFAIL and 11 DEFER, and the bug
 regression grows by the same 6 runs.
+
+rtl_cov_misc_holes (6 runs, all PASS on HEAD) was then added as a coverage
+test for holes left by the coverage campaign; it is not tied to a KUDU id.
+The expected run_all totals become 174 runs: 156 PASS, 7 XFAIL and 11 DEFER,
+and the bug regression grows by the same 6 runs.

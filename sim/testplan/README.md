@@ -191,6 +191,15 @@ of every test are in [direct_tests.md](direct_tests.md).
 Waived behaviour that the SoC integrator must avoid is listed in
 [integration_issues.md](integration_issues.md).
 
+### 2.5 TestRIG random tests
+
+The QCVEngine templates used for Kudu (caprandom, caparith, caprevoke,
+rv32mem, strrandom, capauth, capjump, ctxmix, rv32ctxmix) are described in
+[TestRIG.md](TestRIG.md). It explains how to run them with coverage and what
+each template cannot reach. That includes the flow-wide limits (no
+interrupts, debug requests or bus errors, and no A extension in CHERIoT Sail)
+and the self-checking stress_rand ctxwin programs that cover those gaps.
+
 ## 3. Coverage plan and goals
 
 ### 3.1 Campaign matrix
