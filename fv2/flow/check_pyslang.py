@@ -31,6 +31,8 @@ incs = [RTL, f"{T}/src/sail/lib/sv", f"{T}/upstream_spec/out", f"{FV2}/spec", f"
 args = ["slang", "--single-unit", "-DSYNTHESIS=1", "-DCHERIoT=1", "-DKUDU_FORMAL_RTL=1",
         "--top", "kudu_e2e_top", "--error-limit=1000", "--allow-hierarchical-const", "--allow-genblk-reference",
         "--ignore-unknown-modules"]
+# extra defines from the command line, e.g. -DE2E_LIVE -DE2E_LIVE_NATIVE (stage 3)
+args += [a for a in sys.argv[1:] if a.startswith("-D")]
 args += [f"-I{i}" for i in incs] + files
 
 d = sd.Driver(); d.addStandardArgs(); d.setTerminalColorsEnabled(False)

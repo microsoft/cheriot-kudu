@@ -99,9 +99,9 @@ Inv_A_CtrlOneHot: assert property ($onehot(`KISS.ctrl_fsm_cs) && ((`KISS.ctrl_fs
 // Boot (which re-initialises mtvec) completes before the first spec step.
 Inv_A_BootDone: assert property (past_valid |->
   !`KISS.ctrl_fsm_cs[super_pkg::CSM_RESET] && !`KISS.ctrl_fsm_cs[super_pkg::CSM_BOOT_SET]);
-Inv_A_NoCmplxSt:  assert property (!`KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX]);
 Inv_A_SpCase:     assert property (`KISS.special_case_q inside {super_pkg::NULL, super_pkg::EXEC,
-                                                                super_pkg::SYSCTL, super_pkg::IRQ});
+                                                                super_pkg::SYSCTL, super_pkg::IRQ,
+                                                                super_pkg::CMPLX});
 Inv_A_NoDbgMode:  assert property (!`KISS.debug_mode_q && !`KISS.step_req_q);
 Inv_A_Dcsr:       assert property (!`KCSR.dcsr_q.step && !`KCSR.dcsr_q.ebreakm && !`KCSR.dcsr_q.ebreaku);
 // A trap taken at ISSUE_SPECIAL (exec error, irq, ecall/ebreak) pushes no
@@ -312,6 +312,38 @@ Inv_A_IraRd0: assert property (`KIRS.ira_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.ira
 Inv_A_IraRd1: assert property (`KIRS.ira_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.ira_raddr2_q.a1]);
 Inv_A_IrbRd0: assert property (`KIRS.irb_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a0]);
 Inv_A_IrbRd1: assert property (`KIRS.irb_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a1]);
+// The register file keeps only 32 bits (and no revocation) for x16..x31,
+// while ir_stage snoops full write data into rf_rdata2_q. In pmode 1 the
+// decoder drops rf_we for rd >= 16 (ir_decoder illegal_reg_cheri), so no
+// pending result ever targets x16..x31; every RF write port source is
+// covered: ALU/mult EX2 and WB, the LS pipeline (lsu_if, LSU, wb_fifo, all
+// slots since they are written only from the LSU) and cmplx_unit.
+`define KALU0 `KDUT.alu_pipeline0_i
+`define KALU1 `KDUT.alu_pipeline1_i
+`define KMUL  `KDUT.mult_pipeline_i
+Inv_A_NoX16Alu0: assert property ((`KALU0.ex2_valid && `KALU0.ex2_reg.rf_we |-> !`KALU0.ex2_reg.rd[4]) and
+                                  (`KALU0.wb_valid && `KALU0.wb_reg.rf_we |-> !`KALU0.wb_reg.rd[4]));
+Inv_A_NoX16Alu1: assert property ((`KALU1.ex2_valid && `KALU1.ex2_reg.rf_we |-> !`KALU1.ex2_reg.rd[4]) and
+                                  (`KALU1.wb_valid && `KALU1.wb_reg.rf_we |-> !`KALU1.wb_reg.rd[4]));
+Inv_A_NoX16Mul:  assert property ((`KMUL.ex2_valid && `KMUL.ex2_reg.rf_we |-> !`KMUL.ex2_reg.rd[4]) and
+                                  (`KMUL.wb_valid && `KMUL.wb_reg.rf_we |-> !`KMUL.wb_reg.rd[4]));
+`undef KALU0
+`undef KALU1
+`undef KMUL
+for (genvar i = 0; i < 4; i++) begin : g_inv_lsx16
+  super_pkg::pl_out_t ent;
+  assign ent = super_pkg::pl_out_t'(`KDUT.ls_pipeline_i.wb_fifo_i.fifo_mem[i]);
+  Inv_A_NoX16LsWb: assert property (ent.we |-> !ent.waddr[4]);
+end
+Inv_A_NoX16Lsu:  assert property (`KLSU.outstanding_resp_q && `KLSU.lsu_req_info_q.rf_we |->
+                                  !`KLSU.lsu_req_info_q.rd[4]);
+Inv_A_NoX16Lsif: assert property ((`KLSIF.req_dly_valid && `KLSIF.req_dly_q.rf_we |-> !`KLSIF.req_dly_q.rd[4]) and
+                                  ((`KLSIF.lsif_fsm_q inside {3'd1, 3'd3}) && `KLSIF.req_hold_q.rf_we |->
+                                   !`KLSIF.req_hold_q.rd[4]));
+Inv_A_NoX16Cpx:  assert property ((`KCPX.cmplx_fsm_cs != 2'h0) |-> !`KCPX.ir_dec_q.rd[4]);
+// No trigger is armed (tdata1 is out of scope and reset clears it), so no
+// fetched instruction is flagged as a breakpoint (Scope_NoBrkpt).
+Inv_A_NoTrig: assert property (`KIRS.tmatch_control_i == '0);
 // The spec reads its operands from Kudu, so Kudu's capability storage holds
 // only capabilities software can hold (inv_cap_ok), as Inv_B_*WF for the spec.
 function automatic logic inv_rcap_ok(cheri_pkg::reg_cap_t r);
@@ -405,7 +437,6 @@ Inv_A_MultWbCap: assert property (`KDUT.mult_pipeline_i.wb_reg.wdata ==
 // (only the LS pipeline reports commit errors).
 Inv_A_MultNoErr: assert property (!`KDUT.mult_pipeline_i.wb_reg.err);
 Inv_A_LsuCsrScope: assert property (`KLSU.lsu_req_info_q.is_csr |-> inv_csr_ok(`KLSU.lsu_req_info_q.insn));
-Inv_A_CmplxIdle:  assert property (`KCPX.cmplx_fsm_cs == 2'h0);
 
 // sbd_fifo occupancy and status flags.
 logic [3:0] inv_sbd_depth;
@@ -527,9 +558,13 @@ logic [2:0] inv_wb_cnt;
 assign inv_waw_cnt    = `KLSP.waw_fifo_i.wr_ptr_q - `KLSP.waw_fifo_i.rd_ptr_q;
 assign inv_wb_cnt     = `KLSP.wb_fifo_i.wr_ptr_q - `KLSP.wb_fifo_i.rd_ptr_q;
 assign inv_sbd_ls_cnt = 4'($countones(inv_sbd_ls));
-Inv_D_LsInFlight: assert property (inv_waw_cnt == 4'(lsq_cnt_q) + 4'(`KLSU.outstanding_resp_q) +
-                                                  4'(inv_wb_cnt));
-Inv_D_SbdLs:      assert property (inv_sbd_ls_cnt == inv_waw_cnt);
+// cmplx_unit's AMO requests (WAIT_CMPLX) bypass waw_fifo: there the LS
+// scoreboard entries count them instead.
+logic inv_wcpx;
+assign inv_wcpx = `KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX];
+Inv_D_LsInFlight: assert property ((inv_wcpx ? inv_sbd_ls_cnt : inv_waw_cnt) ==
+                                   4'(lsq_cnt_q) + 4'(`KLSU.outstanding_resp_q) + 4'(inv_wb_cnt));
+Inv_D_SbdLs:      assert property (inv_wcpx ? (inv_waw_cnt == 4'd0) : (inv_sbd_ls_cnt == inv_waw_cnt));
 // FIFO occupancy bounds: the LSU starts an access only with wb_fifo room
 // (wr_rdy2), so a pending response always has a free wb_fifo slot.
 Inv_D_WbRoom:     assert property (4'(inv_wb_cnt) + 4'(`KLSU.outstanding_resp_q) <= 4'd4);
@@ -567,17 +602,22 @@ Inv_D_ErrLatch:   assert property (`KLSP.resp_err_latched |-> shadow_q);
 // The requests waiting in lsu_if and the one in the LSU are the LSQ entries'
 // instructions: head = hold register in DLY0_WGNT/DLY1_WGNT while the LSU is
 // idle, else the delay register; the second entry is the delay register.
+// cmplx_unit requests carry insn 0 (NULL_LSU_REQ_INFO); their entries
+// (amo_flag 0100/1000) hold the AMO's instruction word.
+function automatic logic [31:0] f_kinsn(lsq_ent_t x);
+  return (x.amo_flag[3:2] != 2'b00) ? 32'h0 : x.insn;
+endfunction
 super_pkg::lsu_req_info_t inv_lsif_hd;
 assign inv_lsif_hd = ((`KLSIF.lsif_fsm_q inside {3'd1, 3'd3}) && inv_ls_idle) ?
                      `KLSIF.req_hold_q : `KLSIF.req_dly_q;
 Inv_D_LsifHdInsn: assert property ((lsq_cnt_q != 3'd0) |->
-                                   (inv_lsif_hd.insn == lsq_mem[lsq_rp_q].insn) &&
+                                   (inv_lsif_hd.insn == f_kinsn(lsq_mem[lsq_rp_q])) &&
                                    (inv_lsif_hd.is_csr == lsq_mem[lsq_rp_q].csr));
 Inv_D_LsifNxInsn: assert property ((lsq_cnt_q >= 3'd2) |->
-                                   (`KLSIF.req_dly_q.insn == lsq_mem[2'(lsq_rp_q + 2'd1)].insn) &&
+                                   (`KLSIF.req_dly_q.insn == f_kinsn(lsq_mem[2'(lsq_rp_q + 2'd1)])) &&
                                    (`KLSIF.req_dly_q.is_csr == lsq_mem[2'(lsq_rp_q + 2'd1)].csr));
 Inv_D_LsuCurInsn: assert property (`KLSU.outstanding_resp_q |->
-                                   (`KLSU.lsu_req_info_q.insn == lsq_cur_q.insn) &&
+                                   (`KLSU.lsu_req_info_q.insn == f_kinsn(lsq_cur_q)) &&
                                    (`KLSU.lsu_req_info_q.is_csr == lsq_cur_q.csr));
 
 // Data bus: a response is due exactly when the LSU waits for one.
@@ -609,7 +649,10 @@ t_Capability   e_cur_mtvec, e_cur_mepc, e_cur_mscratchc, e_cur_mtdc;
 
 logic e_app_flush, e_app_special, e_app_csr, e_pend;
 assign e_app_flush   = `KDUT.cmt_flush && `KDUT.csr_save_cause;
-assign e_app_special = s0_upd && st_special && (!`KISS.ir0_pl_sel[3] || `KDUT.csr_save_cause);
+// An AMO (s0_cmplx) is applied by its LSQ entries (mshwm) or, if it traps,
+// at the flush; its CSR state is otherwise unchanged.
+assign e_app_special = s0_upd && st_special && !s0_cmplx &&
+                       (!`KISS.ir0_pl_sel[3] || `KDUT.csr_save_cause);
 assign e_app_csr     = csr_chk1_q;
 assign e_pend        = shadow_q || (lsq_cnt_q != 3'd0) || csr_chk1_q;
 
@@ -949,12 +992,17 @@ Inv_F_ChkLsu:  assert property (f_lschk_ok(`KLSU.lsu_req_info_q));
 
 // Entry traps: outside the shadow, the spec trap is Kudu's check of kreq.
 // Privilege does not change while a non-shadow entry is pending.
-// Only loads and CSR instructions write a register (A is out of scope, so no
-// SC); otherwise a store's response would write bus data. A CSR request's
-// cs1_fcap (SCR write data) is a register value, so it is well formed.
-// Without A (no LR/SC, cmplx_unit idle) no request carries an AMO flag.
+// Only loads, CSR instructions, SC.W (sc_fail) and the AMO write (old
+// value, LSU amo_rdata_q) write a register; otherwise a store's response
+// would write bus data. No request writes x16..x31 (see Inv_A_NoX16*).
+// A CSR request's cs1_fcap (SCR write data) is a register value, so it is
+// well formed. amo_flag is one-hot: LR 0001, SC 0010, AMO read 0100 /
+// write 1000.
 function automatic logic f_kreq_we_ok(super_pkg::lsu_req_info_t r);
-  return (!r.rf_we || r.is_load || r.is_csr) && (r.amo_flag == '0) &&
+  return (!r.rf_we || r.is_load || r.is_csr || r.amo_flag[1] || r.amo_flag[3]) &&
+         !(r.rf_we && r.rd[4]) &&
+         (r.amo_flag inside {4'b0000, 4'b0001, 4'b0010, 4'b0100, 4'b1000}) &&
+         (!r.is_csr || (r.amo_flag == 4'b0000)) &&
          (!r.is_csr || inv_cap_ok(op2sail(r.cs1_fcap)));
 endfunction
 // ls_pipeline builds the request from the (expanded) instruction word alone:
@@ -966,17 +1014,30 @@ function automatic logic f_is_csr(logic [31:0] insn);
   return ((insn[6:0] == 7'h73) && (insn[14:12] != 3'd0)) ||
          ((insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01));
 endfunction
+// cmplx_unit requests (amo_flag 0100/1000) start from NULL_LSU_REQ_INFO:
+// insn 0, word access, is_load only for the read. LR.W/SC.W (opcode 0x2f)
+// are decoded like a word load/store with amo_flag {sc, lr}.
 function automatic logic f_kreq_dec_ok(super_pkg::lsu_req_info_t r);
   logic [1:0] dt;
+  logic       lrsc;
   dt = (r.insn[13:12] == 2'b00) ? 2'b10 : (r.insn[13:12] == 2'b01) ? 2'b01 : 2'b00;
+  lrsc = (r.insn[6:0] == 7'h2f);
+  if (r.amo_flag[3:2] != 2'b00)
+    return (r.insn == 32'h0) && !r.is_csr && !r.is_cap && !r.early_load &&
+           (r.data_type == 2'b00) && (r.is_load == r.amo_flag[2]);
+  // ir_decoder is_lrsc: only LR.W (rs2 0) / SC.W reach ls_pipeline.
+  if (lrsc && !((r.insn[14:12] == 3'b010) && (r.insn[31:28] == 4'b0001) &&
+                (r.insn[27] || (r.insn[24:20] == 5'h0))))
+    return 1'b0;
   return (r.is_csr == f_is_csr(r.insn)) &&
+         (r.amo_flag[1:0] == (lrsc ? {r.insn[27], !r.insn[27]} : 2'b00)) &&
          // ls_pipeline sets early_load on every CSR request and only on loads
          // otherwise (it lets a trapping early load issue its read, Mem_GoTrap).
          (r.is_csr ? (!r.is_load && !r.is_cap && r.early_load) :
                      (!r.early_load || r.is_load)) &&
          (r.is_csr ? 1'b1 :
-                     (((r.insn[6:0] == 7'h03) || (r.insn[6:0] == 7'h23)) &&
-                      (r.is_load == (r.insn[6:0] == 7'h03)) &&
+                     (((r.insn[6:0] == 7'h03) || (r.insn[6:0] == 7'h23) || lrsc) &&
+                      (r.is_load == ((r.insn[6:0] == 7'h03) || (lrsc && !r.insn[27]))) &&
                       (r.is_cap == (r.insn[14:12] == 3'd3)) &&
                       (r.data_type == dt) && (r.sign_ext == !r.insn[14])));
 endfunction
@@ -985,16 +1046,19 @@ endfunction
 function automatic logic f_nodivg_ok(lsq_ent_t x);
   return !f_mepc_rd(x.insn) || !f_mepc_lossy(x.pre.mepc);
 endfunction
+// SC.W writes memory only if the reservation holds (sc_ok).
 function automatic logic f_rw_ok(lsq_ent_t x);
-  return x.trap || ((x.rd == (!x.csr && x.kreq.is_load)) && (x.wr == (!x.csr && !x.kreq.is_load)));
+  return x.trap || ((x.rd == (!x.csr && x.kreq.is_load)) &&
+                    (x.wr == (!x.csr && !x.kreq.is_load && (!x.kreq.amo_flag[1] || x.sc_ok))) &&
+                    (x.sc == (!x.csr && x.kreq.amo_flag[1])));
 endfunction
 for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqf
   lsq_ent_t ent;
   logic     occ;
   assign ent = lsq_mem[2'(lsq_rp_q + 2'(k))];
   assign occ = 3'(k) < lsq_cnt_q;
-  Inv_F_LsqReq:  assert property (occ |-> (ent.kreq.is_csr == ent.csr) && (ent.kreq.insn == ent.insn) &&
-                                         f_kreq_we_ok(ent.kreq));
+  Inv_F_LsqReq:  assert property (occ |-> (ent.kreq.is_csr == ent.csr) && (ent.kreq.insn == f_kinsn(ent)) &&
+                                         (ent.kreq.amo_flag == ent.amo_flag) && f_kreq_we_ok(ent.kreq));
   Inv_F_LsqDec:  assert property (occ |-> f_kreq_dec_ok(ent.kreq));
   Inv_F_LsqNoDivG: assert property (occ && !ent.shadow && !ent.trap |-> f_nodivg_ok(ent));
   Inv_F_LsqRw:   assert property (occ && !ent.shadow |-> f_rw_ok(ent));
@@ -1003,7 +1067,8 @@ for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqf
 end
 Inv_F_CurReq:  assert property (`KLSU.outstanding_resp_q |->
                                 (lsq_cur_q.kreq.is_csr == lsq_cur_q.csr) &&
-                                (lsq_cur_q.kreq.insn == lsq_cur_q.insn) &&
+                                (lsq_cur_q.kreq.insn == f_kinsn(lsq_cur_q)) &&
+                                (lsq_cur_q.kreq.amo_flag == lsq_cur_q.amo_flag) &&
                                 f_kreq_we_ok(lsq_cur_q.kreq));
 Inv_F_CurNoDivG:  assert property (`KLSU.outstanding_resp_q && !lsq_cur_q.shadow && !lsq_cur_q.trap |->
                                    f_nodivg_ok(lsq_cur_q));
@@ -1028,7 +1093,9 @@ function automatic logic f_addr_ok(lsq_ent_t x);
                     (!x.rd_snd || (x.rd_snd_addr == x.rd_fst_addr + 32'd4)))) &&
          (!x.wr || ((x.kreq.addr[31:2] == x.wr_fst_addr[31:2]) && (x.wr_fst_addr[1:0] == 2'b00) &&
                     (x.kreq.is_cap || (x.wr_snd == f_kreq_split(x.kreq))) &&
-                    (!x.wr_snd || (x.wr_snd_addr == x.wr_fst_addr + 32'd4))));
+                    (!x.wr_snd || (x.wr_snd_addr == x.wr_fst_addr + 32'd4)))) &&
+         // an SC's reservation check (match_reservation) is at its address
+         (!x.sc || (x.sc_addr == x.kreq.addr));
 endfunction
 for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqa
   lsq_ent_t ent;
@@ -1075,7 +1142,9 @@ function automatic logic f_wr_ok(lsq_ent_t x);
                        ((x.wr_fst_data == x.kreq.wdata[31:0]) &&
                         (x.wr_tag == (x.kreq.wdata[cheri_pkg::MEM_TAG] && !f_chk(x.kreq).slc)) &&
                         (!x.wr_tag || cap_eq(memcap2sail(cheri_pkg::mem_cap_t'(x.kreq.wdata)),
-                                             capBitsToCapability(1'b1, {x.wr_snd_data, x.wr_fst_data})))) :
+                                             capBitsToCapability(1'b1, {x.wr_snd_data, x.wr_fst_data}))) &&
+                        // untagged: the 64 bits unchanged (Mem_CapStoreBits)
+                        (x.wr_tag || (x.kreq.wdata[63:0] == {x.wr_snd_data, x.wr_fst_data}))) :
                        ((x.wr_fst_be == be[3:0]) && be_data_eq(x.wr_fst_be, x.wr_fst_data, f_krot(x.kreq)) &&
                         (!x.wr_snd || ((x.wr_snd_be == be[7:4]) &&
                                        be_data_eq(x.wr_snd_be, x.wr_snd_data, f_krot(x.kreq))))))));
@@ -1422,7 +1491,9 @@ function automatic logic [31:0] m_post(lsq_ent_t x);
     endcase
     return {nw[31:4], 4'h0};
   end
-  if (!x.kreq.is_load && (x.kreq.addr >= x.pre.mshwmb) && (x.kreq.addr < x.pre_mshwm))
+  // a failed SC.W does not write (Kudu: csr_lsu_wr_req needs !sc_fail)
+  if (!x.kreq.is_load && (!x.kreq.amo_flag[1] || x.sc_ok) &&
+      (x.kreq.addr >= x.pre.mshwmb) && (x.kreq.addr < x.pre_mshwm))
     return {x.kreq.addr[31:4], 4'h0};
   return x.pre_mshwm;
 endfunction
@@ -1471,13 +1542,19 @@ for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqm
     Inv_M_LsqChain: assert property (past_valid && occ && !ent.shadow |-> ent.pre_mshwm == prv.mshwm);
   end
 end
-Inv_M_Tail:     assert property (e_p && (lsq_cnt_q != 3'd0) |-> e_young.mshwm == past_mshwm);
+// A non-trapping AMO's mshwm update is its write's (amo_wr_ent_q.mshwm ==
+// past_mshwm, Inv_A_CpxWrPast): until the write is pushed (WAIT_RD,
+// AMO_WRITE) the youngest request / m_cur still hold the AMO's pre value.
+logic [31:0] inv_m_tail;
+assign inv_m_tail = (amo_rec_v_q && (`KCPX.cmplx_fsm_cs inside {2'h1, 2'h2})) ?
+                    amo_wr_ent_q.pre_mshwm : past_mshwm;
+Inv_M_Tail:     assert property (e_p && (lsq_cnt_q != 3'd0) |-> e_young.mshwm == inv_m_tail);
 Inv_M_CurPast:  assert property (e_p && (lsq_cnt_q == 3'd0) && m_cur_pend |->
-                                 lsq_cur_q.mshwm == past_mshwm);
+                                 lsq_cur_q.mshwm == inv_m_tail);
 Inv_M_Chk1Past: assert property (e_p && (lsq_cnt_q == 3'd0) && csr_chk1_q |->
-                                 csr_ent1_q.mshwm == past_mshwm);
+                                 csr_ent1_q.mshwm == inv_m_tail);
 Inv_M_Eq:       assert property (e_p && (lsq_cnt_q == 3'd0) && !m_cur_pend && !csr_chk1_q |->
-                                 m_cur == past_mshwm);
+                                 m_cur == inv_m_tail);
 // A trapping LS instruction leaves mshwm unchanged; in its shadow
 // spec_past_mshwm is its post-state.
 Inv_M_CurTKeep:  assert property (e_cur_src |-> lsq_cur_q.mshwm == lsq_cur_q.pre_mshwm);
@@ -1661,6 +1738,11 @@ end
 // H1: the spec value of a register with pending writers is the youngest
 // writer's result. H2: with none, it is the register file value.
 logic [31:1] inv_h1_ok, inv_h2_ok;
+// A non-trapping AMO's register write is in the follower's record (not the
+// scoreboard) until its write entry is written (WAIT_RD, AMO_WRITE).
+logic inv_cpx_wpend;
+assign inv_cpx_wpend = amo_rec_v_q && (`KCPX.cmplx_fsm_cs inside {2'h1, 2'h2}) &&
+                       amo_rec_wx_en_q && (amo_rec_wx_addr_q != 5'd0);
 for (genvar i = 1; i < 32; i++) begin : g_inv_hreg
   logic [SbdDepth-1:0] ok;
   for (genvar e = 0; e < SbdDepth; e++) begin : g_e
@@ -1668,10 +1750,16 @@ for (genvar i = 1; i < 32; i++) begin : g_inv_hreg
   end
   assign inv_h1_ok[i] = &ok;
   assign inv_h2_ok[i] = !past_has_reg[i] || (|inv_pw[i]) ||
-                        alas(past_regs[i], rfw2sail(`KRF.rf_reg[i]));
+                        ((inv_cpx_wpend && (amo_rec_wx_addr_q == 5'(i))) ?
+                           (past_regs[i] == amo_rec_wx_q) :
+                           alas(past_regs[i], rfw2sail(`KRF.rf_reg[i])));
 end
 Inv_H_RegPend: assert property (&inv_h1_ok);
 Inv_H_RegRf:   assert property (&inv_h2_ok);
+// The AMO's step (non-shadow, Inv_A_CpxRec) wrote its rd in the spec, so
+// while the write is held in the record the register counts as written (H1
+// needs it when the write entry reaches the scoreboard).
+Inv_H_CpxHas:  assert property (inv_cpx_wpend |-> past_has_reg[amo_rec_wx_addr_q]);
 
 // Normally issued writers set reg_wrsv (cleared only by the youngest
 // writer's commit, see the *Young invariants). Special-issued instructions
@@ -2048,7 +2136,12 @@ function automatic logic inv_lsk_ok(lsq_ent_t l, logic [31:0] pc, logic sh, logi
          (!nsok || (((l.kreq.rf_we && (l.kreq.rd != 5'd0)) == wx) && (!wx || (l.kreq.rd == wa)))) &&
          (!nsok || !wx || l.csr || !l.kreq.is_load ||
           alas(v, rfw2sail(l.kreq.is_cap ? inv_lcap(l) : super_pkg::RegW'(inv_lfmt(l))))) &&
-         (!nsok || !wx || !l.csr || f_csr_rd_ok(l, v));
+         (!nsok || !wx || !l.csr || f_csr_rd_ok(l, v)) &&
+         // SC.W: 0 on success, 1 on failure; AMO write: the old memory word
+         (!nsok || !wx || !l.kreq.amo_flag[1] ||
+          alas(v, rfw2sail(super_pkg::RegW'({31'h0, !l.sc_ok})))) &&
+         (!nsok || !wx || !l.kreq.amo_flag[3] ||
+          alas(v, rfw2sail(super_pkg::RegW'(l.rd_fst_data))));
 endfunction
 logic [SbdDepth-1:0] inv_lscur_ok;
 logic [3:0][SbdDepth-1:0] inv_lsq_ok;
@@ -2098,6 +2191,192 @@ Inv_H_LsuRdq: assert property (`KLSU.outstanding_resp_q && `KLSU.lsu_req_info_q.
                                (`KLSU.ls_fsm_cs inside {3'd0, 3'd3}) &&
                                !lsq_cur_q.shadow && !lsq_cur_q.trap && lsq_cur_q.rd |->
                                `KLSU.rdata_q == lsq_cur_q.rd_fst_data[31:8]);
+
+////////////////////// AMO (cmplx_unit) //////////////////////
+
+// cmplx_unit is busy exactly in WAIT_CMPLX (start at ISSUE_SPECIAL CMPLX,
+// done or flush with the issuer leaving WAIT_CMPLX).
+Inv_A_CpxBusy:  assert property ((`KCPX.cmplx_fsm_cs != 2'h0) == `KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX]);
+Inv_A_CpxSpCs:  assert property (`KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX] |->
+                                 (`KISS.special_case_q == super_pkg::CMPLX));
+// At the AMO's step cmplx_unit holds ir0 and its operands (loaded every idle
+// cycle; WAIT_CMT0 drained the scoreboard, so they were stable), and
+// ls_pipeline accepts the read (start does not check lspl_rdy).
+Inv_A_CpxSpIr:  assert property (st_special && (`KISS.special_case_q == super_pkg::CMPLX) |->
+                                 `KDUT.ir_valid[0] && `KISS.ir0_dec.is_cmplx && `KDUT.lspl_rdy &&
+                                 (`KCPX.ir_dec_q == `KISS.ir0_dec) && (`KCPX.ir_full_data2_q == s0_op));
+// cmplx_unit's stored cs1 (the AMO's address capability) is the issuer's
+// forwarded operand (op2fullcap), so it is well formed from the step until
+// cmplx_unit is idle again; the write request (and its LSQ entry,
+// Inv_F_LsqFcap) takes cs1_fcap from it.
+Inv_A_CpxFcap:  assert property (st_special && (`KISS.special_case_q == super_pkg::CMPLX) ||
+                                 (`KCPX.cmplx_fsm_cs != 2'h0) |->
+                                 f_fcap_wf(cheri_pkg::full_cap_t'(`KCPX.ir_full_data2_q.d0)));
+// Likewise its request PC (pcc_rcap_q, the AMO's PC) is even (Inv_G_EvenLsq
+// for the write's LSQ entry).
+Inv_A_CpxPc:    assert property (st_special && (`KISS.special_case_q == super_pkg::CMPLX) ||
+                                 (`KCPX.cmplx_fsm_cs != 2'h0) |->
+                                 !`KCPX.cmplx_lsu_req_info_o.pc[0]);
+// The RTL's AMO write data (cmplx_unit amo_wdata).
+function automatic logic [31:0] f_kamo(logic [31:0] insn, logic [31:0] m, logic [31:0] r);
+  logic lt, ltu;
+  lt  = $signed(m) < $signed(r);
+  ltu = m < r;
+  case (insn[31:27])
+    5'h00:   return r + m;
+    5'h04:   return r ^ m;
+    5'h08:   return r | m;
+    5'h0c:   return r & m;
+    5'h10:   return lt  ? m : r;
+    5'h14:   return lt  ? r : m;
+    5'h18:   return ltu ? m : r;
+    5'h1c:   return ltu ? r : m;
+    default: return r;
+  endcase
+endfunction
+// Spec lemmas: a non-trapping AMO step reads and writes one aligned word at
+// rs1, writes the cmplx_unit function of the old word and rs2, and returns
+// the old word.
+Inv_A_CpxSpecWr: assert property (s0_cmplx && !s0_trap |->
+                                  s0_mem_read && !s0_mem_read_snd && !s0_mem_read_cap &&
+                                  s0_mem_write && !s0_mem_write_snd && !s0_mem_write_cap &&
+                                  (s0_mem_write_fst_be == 4'hf) &&
+                                  (s0_mem_write_fst_wdata == f_kamo(s0_dec.insn, spec0_rd_fst_i, s0_op.d1[31:0])));
+Inv_A_CpxSpecWx: assert property (s0_cmplx && !s0_trap && s0_wx_en && (s0_wx_addr != 5'd0) |->
+                                  (s0_wx_addr == s0_dec.rd) &&
+                                  alas(s0_wx, rfw2sail(super_pkg::RegW'(spec0_rd_fst_i))));
+// While busy, cmplx_unit's request is the one recorded at the step (the read
+// request, amo_wr_ent_q.kreq) and the records match the instruction.
+super_pkg::lsu_req_info_t inv_cpx_req, inv_cpx_rec;
+assign inv_cpx_req = `KDUT.cmplx_lsu_req_info;
+assign inv_cpx_rec = amo_wr_ent_q.kreq;
+logic inv_cpx_busy;
+assign inv_cpx_busy = (`KCPX.cmplx_fsm_cs != 2'h0);
+// ir_decoder amo_insn (is_cmplx): AMOSWAP/ADD/XOR/OR/AND/MIN/MAX/MINU/MAXU.W.
+function automatic logic f_amo_insn(logic [31:0] insn);
+  return (insn[6:0] == 7'h2f) && (insn[14:12] == 3'b010) &&
+         ((insn[30:27] inside {4'h0, 4'h4, 4'h8, 4'hc}) || (insn[31:27] == 5'h1));
+endfunction
+// cmplx_unit's request in its read form (is_load/rf_we/amo_flag follow the
+// FSM; ls_pipeline adds mie): the recorded request is exactly this, so the
+// record's trap check is the word access the write repeats.
+super_pkg::lsu_req_info_t inv_cpx_rdreq;
+always_comb begin
+  inv_cpx_rdreq          = inv_cpx_req;
+  inv_cpx_rdreq.is_load  = 1'b1;
+  inv_cpx_rdreq.rf_we    = 1'b0;
+  inv_cpx_rdreq.amo_flag = 4'b0100;
+  inv_cpx_rdreq.mie      = inv_cpx_rec.mie;
+end
+Inv_A_CpxRec:   assert property (inv_cpx_busy |->
+                                 (`KCPX.ir_dec_q.insn == amo_wr_ent_q.insn) &&
+                                 (`KCPX.ir_dec_q.pc == amo_wr_ent_q.pc) && (amo_rec_pc_q == amo_wr_ent_q.pc) &&
+                                 (inv_cpx_rec.amo_flag == 4'b0100) && inv_cpx_rec.is_load &&
+                                 (inv_cpx_req.addr == inv_cpx_rec.addr) && (inv_cpx_req.rs1 == inv_cpx_rec.rs1) &&
+                                 (inv_cpx_req.rd == inv_cpx_rec.rd) && (inv_cpx_req.pc == inv_cpx_rec.pc) &&
+                                 (inv_cpx_req.cs1_fcap == inv_cpx_rec.cs1_fcap) &&
+                                 (inv_cpx_req.cs2_valid == inv_cpx_rec.cs2_valid) &&
+                                 (inv_cpx_req.cs2_perms == inv_cpx_rec.cs2_perms) &&
+                                 (inv_cpx_req.addr == `KCPX.ir_full_data2_q.d0[31:0]) &&
+                                 f_req_eq(inv_cpx_rdreq, inv_cpx_rec) && f_amo_insn(amo_wr_ent_q.insn) &&
+                                 !amo_wr_ent_q.shadow && !amo_rec_shadow_q &&
+                                 (amo_wr_ent_q.trap == f_chk(inv_cpx_rec).any_fault) &&
+                                 (amo_rec_v_q == !amo_wr_ent_q.trap) && (amo_wr_ent_q.amo_flag == 4'b1000) &&
+                                 amo_wr_ent_q.valid);
+Inv_A_CpxRecWx: assert property (inv_cpx_busy && amo_rec_v_q |->
+                                 ((amo_rec_wx_en_q && (amo_rec_wx_addr_q != 5'd0)) == (`KCPX.ir_dec_q.rd != 5'd0)) &&
+                                 (!(amo_rec_wx_en_q && (amo_rec_wx_addr_q != 5'd0)) ||
+                                  ((amo_rec_wx_addr_q == `KCPX.ir_dec_q.rd) &&
+                                   alas(amo_rec_wx_q, rfw2sail(super_pkg::RegW'(amo_wr_ent_q.rd_fst_data))))));
+Inv_A_CpxRecWr: assert property (inv_cpx_busy && amo_rec_v_q |->
+                                 amo_wr_ent_q.wr && !amo_wr_ent_q.wr_snd && !amo_wr_ent_q.wr_cap &&
+                                 (amo_wr_ent_q.wr_fst_be == 4'hf) &&
+                                 (amo_wr_ent_q.wr_fst_addr == inv_cpx_rec.addr) &&
+                                 (amo_wr_ent_q.wr_fst_data == f_kamo(amo_wr_ent_q.insn, amo_wr_ent_q.rd_fst_data,
+                                                                     `KCPX.ir_full_data2_q.d1[31:0])));
+// Where the AMO's requests are: one in flight while waiting (LSQ, LSU or
+// wb_fifo), none in AMO_WRITE; after the read the old word is in
+// cmplx_unit and in the LSU (amo_rdata_q, returned by the write).
+Inv_A_CpxLoc:   assert property (((`KCPX.cmplx_fsm_cs == 2'h2) |->
+                                  (lsq_cnt_q == 3'd0) && !`KLSU.outstanding_resp_q && (inv_wb_cnt == 3'd0)) and
+                                 ((`KCPX.cmplx_fsm_cs inside {2'h1, 2'h3}) |->
+                                  (4'(lsq_cnt_q) + 4'(`KLSU.outstanding_resp_q) + 4'(inv_wb_cnt) == 4'd1)));
+Inv_A_CpxOld:   assert property ((`KCPX.cmplx_fsm_cs inside {2'h2, 2'h3}) |->
+                                 amo_rec_v_q && (`KCPX.amo_rdata_q == amo_wr_ent_q.rd_fst_data) &&
+                                 (`KLSU.amo_rdata_q == amo_wr_ent_q.rd_fst_data));
+super_pkg::pl_out_t inv_cpx_wbh;
+assign inv_cpx_wbh = super_pkg::pl_out_t'(`KLSP.wb_fifo_i.fifo_mem[`KLSP.wb_fifo_i.rd_ptr_q[1:0]]);
+Inv_A_CpxRdWb:  assert property ((`KCPX.cmplx_fsm_cs == 2'h1) && (inv_wb_cnt != 3'd0) && amo_rec_v_q |->
+                                 !inv_cpx_wbh.err && (inv_cpx_wbh.wdata[31:0] == amo_wr_ent_q.rd_fst_data) &&
+                                 (`KLSU.amo_rdata_q == amo_wr_ent_q.rd_fst_data));
+// A trapping AMO read returns an error (cmplx_unit then finishes in WAIT_RD).
+Inv_A_CpxRdErr: assert property ((`KCPX.cmplx_fsm_cs == 2'h1) && (inv_wb_cnt != 3'd0) && !amo_rec_v_q |->
+                                 inv_cpx_wbh.err);
+// The pending read / write entry is the step's (same records).
+Inv_A_CpxEnt:   assert property ((`KCPX.cmplx_fsm_cs inside {2'h1, 2'h3}) |->
+                                 ((lsq_cnt_q != 3'd0) |->
+                                  (lsq_mem[lsq_rp_q].pc == amo_wr_ent_q.pc) &&
+                                  (lsq_mem[lsq_rp_q].rd_fst_data == amo_wr_ent_q.rd_fst_data) &&
+                                  (lsq_mem[lsq_rp_q].trap == amo_wr_ent_q.trap) && !lsq_mem[lsq_rp_q].shadow &&
+                                  (lsq_mem[lsq_rp_q].amo_flag == ((`KCPX.cmplx_fsm_cs == 2'h1) ? 4'b0100 : 4'b1000))) and
+                                 (`KLSU.outstanding_resp_q |->
+                                  (lsq_cur_q.pc == amo_wr_ent_q.pc) &&
+                                  (lsq_cur_q.rd_fst_data == amo_wr_ent_q.rd_fst_data) &&
+                                  (lsq_cur_q.trap == amo_wr_ent_q.trap) && !lsq_cur_q.shadow &&
+                                  (lsq_cur_q.amo_flag == ((`KCPX.cmplx_fsm_cs == 2'h1) ? 4'b0100 : 4'b1000))));
+
+// Only cmplx_unit issues AMO requests, and it leaves WAIT_RD / WAIT_WR only
+// when the request has been committed, so an idle cmplx_unit has none in
+// flight (the wb_fifo carries no flag; Inv_A_CpxLoc counts it while busy).
+logic [LsqDepth-1:0] inv_cpx_idle_ok;
+for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_cpxidle
+  assign inv_cpx_idle_ok[k] = !(3'(k) < lsq_cnt_q) ||
+                              (lsq_mem[2'(lsq_rp_q + 2'(k))].amo_flag[3:2] == 2'b00);
+end
+Inv_A_CpxIdle:  assert property ((`KCPX.cmplx_fsm_cs == 2'h0) |->
+                                 (&inv_cpx_idle_ok) &&
+                                 (!`KLSU.outstanding_resp_q || (lsq_cur_q.amo_flag[3:2] == 2'b00)));
+// WAIT_CMT0 drained the scoreboard, so while busy it holds only the AMO's
+// pending LS entry (read in WAIT_RD, none in AMO_WRITE, write in WAIT_WR),
+// and lsu_if is idle when its result is valid: cmplx_unit's lspl_commit
+// (lspl_valid & lspl_rdy, the request-side ready) is the committer's pop.
+Inv_A_CpxSbd:   assert property (inv_wcpx |->
+                                 (inv_sbd_ls_cnt == inv_sbd_depth) &&
+                                 (inv_sbd_depth == ((`KCPX.cmplx_fsm_cs == 2'h2) ? 4'd0 : 4'd1)) &&
+                                 !`KCMT.cmt_err_q && !`KLSP.resp_err_latched);
+Inv_A_CpxCmt:   assert property (inv_wcpx && `KDUT.lspl_valid |-> `KDUT.lspl_rdy && `KDUT.cmt_lspl_rdy);
+// The recorded write entry is a well-formed LSQ entry before its push: a
+// plain non-CSR word store at the AMO's spec state (the AMO is the youngest
+// step and changes no CSR; its mshwm update is the write's), and in
+// AMO_WRITE (lsu_req_dec = the write request) it passes the LSQ entry checks.
+Inv_A_CpxWrEnt: assert property (inv_cpx_busy && amo_rec_v_q |->
+                                 !amo_wr_ent_q.csr && !amo_wr_ent_q.rd && !amo_wr_ent_q.rd_snd &&
+                                 !amo_wr_ent_q.rd_cap && !amo_wr_ent_q.sc && !amo_wr_ent_q.wmie &&
+                                 !shadow_q && (amo_wr_ent_q.pre.priv == dut_priv) &&
+                                 e_st_eq(amo_wr_ent_q.pre, e_post(amo_wr_ent_q), 1'b1));
+Inv_A_CpxWrPast: assert property (past_valid && inv_cpx_busy && amo_rec_v_q |->
+                                  e_st_eq(e_post(amo_wr_ent_q), e_st_past, 1'b0) &&
+                                  (amo_wr_ent_q.mshwm == past_mshwm));
+Inv_A_CpxWrPre: assert property (past_valid && amo_rec_v_q && (`KCPX.cmplx_fsm_cs inside {2'h1, 2'h2}) |->
+                                 e_st_eq(e_st_cur, amo_wr_ent_q.pre, 1'b0) &&
+                                 (amo_wr_ent_q.pre_mshwm == m_cur));
+// The record's mshwm is the step's update by the write (the record's kreq is
+// the read request until AMO_WRITE; its write form differs only in is_load
+// and amo_flag), so Inv_A_CpxWrReq's mshwm term holds at the push.
+function automatic lsq_ent_t f_cpx_wrform(lsq_ent_t x);
+  x.kreq.is_load  = 1'b0;
+  x.kreq.amo_flag = 4'b1000;
+  return x;
+endfunction
+Inv_A_CpxWrMs:  assert property (inv_cpx_busy && amo_rec_v_q |->
+                                 amo_wr_ent_q.mshwm == m_post(f_cpx_wrform(amo_wr_ent_q)));
+Inv_A_CpxWrReq: assert property ((`KCPX.cmplx_fsm_cs == 2'h2) |->
+                                 (amo_wr_ent.kreq.insn == f_kinsn(amo_wr_ent)) && !amo_wr_ent.kreq.is_csr &&
+                                 (amo_wr_ent.kreq.amo_flag == 4'b1000) &&
+                                 f_kreq_we_ok(amo_wr_ent.kreq) && f_kreq_dec_ok(amo_wr_ent.kreq) &&
+                                 f_rw_ok(amo_wr_ent) && !f_ktrap(amo_wr_ent) &&
+                                 f_addr_ok(amo_wr_ent) && f_wr_ok(amo_wr_ent) &&
+                                 (amo_wr_ent.mshwm == m_post(amo_wr_ent)));
 
 `undef KS0
 `undef KPF

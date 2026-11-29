@@ -6,7 +6,7 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25, consolidated rerun showed 8 step failures (fix pending); A and B brought into scope 2026-11-26, stages 1 and 2 being re-closed; stage 3 (liveness) not started. Nothing here is part of the regression
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25, consolidated rerun showed 8 step failures (fix pending); A and B brought into scope 2026-11-26, stages 1 and 2 being re-closed; stage 3 (liveness) in preparation (check/live.sv and flow/stage3_*.tcl written 2026-11-27, §5.3). Nothing here is part of the regression
 or of fv/ (the per-module and fcov FV flows, see fv/README.md).
 
 ## 1. Toolchain
@@ -404,7 +404,7 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 | 0 | toolchain, spec generation, design (this doc) | done when the spec elaborates with kudu_top in JG |
 | 1 | bounded per-instruction checks for ALU, branch, jump, CJALR, load/store, CSR, mult/div, single- and dual-issue | (a) every Cov_* cover covered (non-vacuity); (b) no CEX within the exhaustive bound reached by the bounded engines (B/B4/K, default and E2E_ZERO_WAIT environments), with the bound per property recorded; (c) no CEX from a depth-40 bug hunt (engines L/Ht); every CEX explained, real bugs reported. Exhaustive BMC to depth 20-30 is not feasible: the cost grows about 3.5x per cycle (depth 12 in 200 s, 13 in 970 s); deeper guarantees come from stage 2. **Done 2026-11-18** (CEX_TRIAGE.md §1.6): all Cov_* covered; 0 CEX in jobs 047761391/047761525/047761539/047761523; cex-free bound min 8 / median 12 (default env), min 7 / median 11 (zero-wait); 2 harness properties proven unbounded; the L hunt stalled at bound 9. |
 | 2 | unbounded: invariants (follower/scoreboard consistency, DTI on RF/CSR caps, memory alt-LSU lemmas), continuity across both slots | all stage-1 properties proven unbounded. **Done 2026-11-24** (§5.1): step-ordered 3-induction plus from-reset base case, under the §4.4 assumptions (incl. Env_DivLemma, Env_MulLemma) |
-| 3 | liveness of spec_en (no deadlock), top-level observational-correctness theorem | proven, documented in fv/README.md |
+| 3 | liveness: Kudu keeps making spec steps (no deadlock or livelock) unless asleep in WFI with no interrupt pending; a pending enabled interrupt is taken; WFI wakes (§5.3) | (a) every Live_* bounded-response property proven unbounded (Live_D_* dwell lemmas, Live_StepK, Live_Wake, Live_Irq from reset; Live_D_Shadow and Live_Progress with the stage-2 invariants); (b) every Cov_Live_* cover hit; (c) every deadlock mutant (flow/stage3_live_mut.tcl) killed; bounds recorded. Together with stage 2 this gives the top-level theorem: every Kudu run is an infinite sequence of spec steps (or a WFI wait). **In preparation** (files written 2026-11-27, not run yet) |
 
 ### 5.1 Stage 2 method (done 2026-11-24)
 
@@ -575,6 +575,79 @@ have been caught: Sail decoded whatever bits Kudu issued.
 |---|---|---|
 | f1_lane | fetch_fifo64 slot 1, pc[2:1] == 1, 32-bit insn takes rdata128[95:64] instead of [79:48] | BMC: Fetch_Iss1 (depth 7), Fetch_Iss0 (8), Inv_G_FS0D[0] (7) |
 
+### 5.3 Stage 3 method (liveness; in preparation)
+
+Stage 2 is a safety result: every step Kudu makes is a spec step. A core
+that hangs passes it vacuously. Stage 3 shows that Kudu keeps stepping.
+
+**Fairness is already in the environment** (§4.4): fetch requests are
+granted within 4 cycles, data requests within 2, each grant gets one
+response in the next cycle, interrupt lines stay up until taken, and there
+is no debug and no bus error. So every liveness property can be stated as
+bounded response ("within B cycles"), i.e. as a safety property over a
+saturating harness counter, and proven with the stage-1/2 machinery. The
+unbounded forms (s_eventually, +define+E2E_LIVE_NATIVE) are kept for
+Jasper's liveness engines and for the mutants.
+
+check/live.sv (included by top.sv only with +define+E2E_LIVE). LV_DWELL
+counts consecutive cycles in which WAIT holds and DONE has not happened,
+asserts Live_<name>: count < B, and covers count == B/2 (Cov_Live_<name>):
+
+| Property | WAIT | DONE | B (first estimate) |
+|---|---|---|---|
+| Live_Progress | not (SLEEP and no interrupt pending) | non-shadow spec step (s0_upd or s1_upd) | 160 (LV_B_PROG) |
+| Live_StepK | same | any issue (s0_step or s1_step); Kudu-only cone | 160 |
+| Live_D_Shadow | shadow_q (trap taken, squashed instructions in flight) | cmt_flush | 96 |
+| Live_Irq | issuer handle_irq (pending and enabled) | s0_irq | 160 (LV_B_IRQ) |
+| Live_Wake | SLEEP and irq_pending implies not SLEEP next cycle | | 1 |
+| Live_D_Boot/Flush/Special | RESET/BOOT_SET, CMT_FLUSH, ISSUE_SPECIAL | | 3 / 2 / 2 |
+| Live_D_Trvk | WAIT_TRVK | | 8 |
+| Live_D_TrvkO | trvk_outstanding (high through back-to-back CLCs) | a lookup leaves stage 2 (clc_valid_q[2]) | 4 |
+| Live_D_Cmt0, D_Final | WAIT_CMT0, WAIT_FINAL (scoreboard drain) | | 96 |
+| Live_D_WCmplx, D_Cpx | WAIT_CMPLX; cmplx_unit busy | ; cmplx_instr_done | 32 |
+| Live_D_Fetch | DECODE, no ir0 | | 16 |
+| Live_D_Issue | DECODE with ir0 (hazard / full scoreboard) | a step, handle_special or cmt_err | 96 |
+| Live_D_SbdHd | scoreboard head valid | head dequeued or flush | 96 |
+| Live_D_HdA0, D_HdA1, D_HdLs, D_HdMul | split of D_SbdHd for induction: head valid, its pl bit (alu0, alu1, ls, mult) set, no latched commit error | head dequeued or flush | 16, 16, 48, 48 |
+| Live_D_CmtErr | latched commit error (cmt_err_q) | flush | 16 |
+| Live_D_Lsq | follower LSQ not empty | lsq_go, a commit or a flush (the head can wait behind a divide at the scoreboard head) | 64 |
+| Live_D_Lsu | LSU outstanding_resp_q | lsu_resp_valid | 12 |
+| Live_D_Div | divider not idle | MD_FINISH (about 37 cycles worst case) | 40 |
+
+The only exempt state is WFI asleep with no interrupt pending
+(cs_registers irq_pending); Live_Wake shows that it ends as soon as one is
+pending, and Live_Irq that it is then taken (unless an instruction ahead of
+it clears mstatus.MIE, which drops handle_irq and resets the count).
+
+Plan:
+
+- 3a, flow/stage3_live_bmc.tcl: from-reset BMC (depth 24) of all Live_*
+  and Cov_Live_* (early hangs; reachability witnesses for the bounds). Set
+  the bounds from these and from the structural worst case above; never
+  weaken a WAIT or DONE to make a bound hold.
+- 3b, flow/stage3_live_prove.tcl: unbounded proof from reset, one lemma at
+  a time in dependency order (units, issuer states, global), each proven
+  lemma assumed for the next. All Inv_*/Mem_* invariants (proven in the
+  current stage-2 round) are assumed too (helperRe): without them the
+  lemmas fail induction from unreachable states, even with every other
+  Live_ lemma assumed (D_Cpx and D_WCmplx were undetermined with no or only
+  Kudu-local helpers and proven with all of them, in 17-45 minutes). This
+  pulls the spec into the cone and needs about 110 GB. If a lemma still
+  does not converge, add a finer dwell lemma (e.g. D_SbdHd is split by the
+  head's pipeline: D_HdA0/A1/Ls/Mul, D_CmtErr); Live_Progress then follows
+  from Live_StepK and Live_D_Shadow (after the flush every step is
+  non-shadow).
+- 3c, flow/stage3_live_mut.tcl: deadlock mutants (TrvkStuck, CmplxNoDone,
+  LsuNoResp, NoWake), each a stopat plus an assumption; each must be killed
+  by its listed Live_* properties, including the native s_eventually forms.
+- Review 1 gap 6 (fv_review_1.md): also run 3a/3b without Env_IrqHeld for
+  Live_Wake/Live_Irq (a line that drops before it is taken), and derive the
+  spec mip from the irq_* inputs rather than from Kudu.
+
+Known risk: if cmplx_unit's result ever arrived with lspl_rdy low in
+WAIT_CMPLX, the committer would pop it and cmplx_unit would hang
+(Inv_A_CpxCmt rules this out in stage 2; Live_D_Cpx checks it directly).
+
 ## 6. Soundness checklist
 
 - Every env assumption above is listed with its justification; vacuity
@@ -615,11 +688,11 @@ have been caught: Sail decoded whatever bits Kudu issued.
 | fv2/README.md | this document |
 | fv2/CEX_TRIAGE.md | every counterexample found and how it was resolved |
 | fv2/fv_review_*.md | external reviews of the proof and their action items |
-| fv2/check/ | harness: top wrapper, abstraction, follower, checks; inv.sv holds the stage-2 invariants; fetch.sv is the instruction-fetch consistency check (§4.4) |
+| fv2/check/ | harness: top wrapper, abstraction, follower, checks; inv.sv holds the stage-2 invariants; fetch.sv is the instruction-fetch consistency check (§4.4); live.sv the stage-3 liveness properties (only with +define+E2E_LIVE, §5.3) |
 | fv2/spec/ | spec_api wrapper adapted from Ibex, native-function stubs, CHERI helpers |
 | fv2/div/ | block-level divider proof (divfv.sv/.tcl, udiv_z3.py) |
 | fv2/verify.tcl | interactive JasperGold set-up (analyze + elaborate only) |
-| fv2/flow/ | batch run templates and scripts for stages 1 and 2 (§8) |
+| fv2/flow/ | batch run templates and scripts for stages 1, 2 and 3 (§8) |
 | fv2/spec_build/ | everything needed to regenerate the spec: build script, Makefile, post-processing scripts, main.sail, the fork diffs and the toolchain scripts (§8.1) |
 | $T/kudu_e2e/ | JG run directories (scratch), STATE.md run log |
 | $T/upstream_spec/ | Sail fork working copies and the generated spec (out/) |
@@ -627,7 +700,7 @@ have been caught: Sail decoded whatever bits Kudu issued.
 ## 8. Running the flow
 
 All commands run from a login shell on the LSF cluster. Jasper licences are
-scarce: run at most 2 Jasper jobs at a time. Each job needs about 64-80 GB.
+scarce: run at most 4 Jasper jobs at a time. Each job needs about 64-110 GB (r10 l0s0 peaked at 107 GB).
 
 ### 8.1 Toolchain and spec (only when the spec or Sail changes)
 
@@ -667,7 +740,11 @@ submit -i -m 24 $F/build_spec.sh
 The outputs (ibexspec.sv, sail_genlib_ibexspec.sv, extracted.sv, VERSION)
 go to $F/out/, where verify.tcl and the run templates read them.
 flow/check_pyslang.py is a licence-free parse/elaboration check of the whole
-harness and spec (pyslang; submit it with -m 16).
+harness and spec. It loads pyslang from /home/scratch/fortress/kunyanliu/pylib_pyslang
+(reinstall with `python3 -m pip install --target <that dir> pyslang` if missing)
+and must run on the farm with the 3.9 interpreter:
+`submit -i -m 16 /home/noncad/python/3.9.2/bin/python3 flow/check_pyslang.py`
+(from fv2/; prints PYSLANG_RESULT: PASS).
 
 ### 8.2 Run directories
 
@@ -675,7 +752,7 @@ flow/mkrun.sh instantiates a template into a fresh run directory and
 writes its go.sh (submit -i -q interactive):
 
 ```
-fv2/flow/mkrun.sh <template.tcl> <rundir> [mem_GB=64] [timeout_min=1200]
+fv2/flow/mkrun.sh <template.tcl> <rundir> [mem_GB=80] [timeout_min=1200]
 <rundir>/go.sh          # blocks until the job ends; run it in the background
 ```
 
@@ -714,15 +791,40 @@ $FL/mkrun.sh $FL/stage2_fetch_base.tcl ${R}base 80 240
 nohup bash $FL/queue8.sh ${R}{l0s0,l0s1,l1,l2,base}/go.sh > ${R}_queue.log 2>&1 &
 ```
 
-queue8.sh runs the jobs in order, at most 2 at a time (about 12-16 h in
-total). In res.txt (trace length 3), "undetermined 4" is a passing step,
+queue8.sh runs the jobs in order, at most 4 at a time (MAX=<n> overrides;
+about 12-16 h in total with 2). If other Jasper jobs are already running, list their PIDs in
+EXT_PIDS (for example EXT_PIDS="1234 5678" nohup bash ...) so they count
+toward the limit. In res.txt (trace length 3), "undetermined 4" is a passing step,
 "cex 3" a step failure (a VCD is saved) and "undetermined 3" a time-out;
 "proven" is an unbounded proof. Stage 2 is closed when every L0/L1/L2
 property passes its step and the base job (and the stage-1 assert BMC as the
 base case of the other properties) shows no cex. Record each failure and its
 fix in CEX_TRIAGE.md.
 
-### 8.5 Keeping fv2/ in step
+### 8.5 Stage 3 (liveness, §5.3)
+
+All three templates source flow/stage3_setup.tcl, which builds the harness
+with +define+E2E_LIVE (check/live.sv); stages 1 and 2 are unaffected.
+
+| Template | Content | Typical job |
+|---|---|---|
+| flow/stage3_live_bmc.tcl | 3a: from-reset BMC of Live_* and Cov_Live_*, depth 24 | -m 80 -t 180 |
+| flow/stage3_live_prove.tcl | 3b: unbounded proof from reset, lemma by lemma (proven lemmas assumed for the next); helperRe selects the assumed invariants (default all Inv_/Mem_) | -m 110 -t 1200 |
+| flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 120 min each), VCDs in mut_<name>/ | -m 80 -t 600 |
+
+```
+R=$T/kudu_e2e/s3bmc_$(date +%Y%m%d_%H%M%S)
+fv2/flow/mkrun.sh fv2/flow/stage3_live_bmc.tcl $R 80 180
+nohup $R/go.sh > $R/go.log 2>&1 &
+```
+
+Override the bounds with +define+LV_B_PROG=<n> / LV_B_IRQ=<n> on the
+harness analyze line of stage3_setup.tcl. The licence-free check of the
+stage-3 build is flow/check_pyslang.py -DE2E_LIVE -DE2E_LIVE_NATIVE (extra
+-D arguments are passed to slang). Stage 3 is closed when the §5 criteria
+(a)-(c) hold.
+
+### 8.6 Keeping fv2/ in step
 
 The run templates in flow/ are copies of the run.tcl of the latest
 stage-1/stage-2 runs with the run directory and fv2 path replaced by

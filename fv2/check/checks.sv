@@ -38,7 +38,7 @@ Harness_CmplxWr:    assert property (`KDUT.cmplx_sbd_wr |-> (amo_sbd_rd ? s0_cmp
 Harness_LsqGo:     assert property (lsq_go |-> lsq_head.valid);
 Harness_LsqNoOvf:  assert property (lsq_push |-> (lsq_cnt_q < 3'(LsqDepth)) || lsq_go);
 Harness_LsqOnePush:assert property ($onehot0({lsq_push0, lsq_push1, lsq_pusha}) &&
-                                   !(s0_cmplx && amo_wr_pend_q));
+                                   !(s0_cmplx && amo_wr_push));
 
 ////////////////////// Spec acceptance //////////////////////
 
@@ -201,7 +201,8 @@ Mem_ReqEnt:      assert property (data_req_o |-> lsq_req_ent.valid);
 Mem_NoShadowReq: assert property (data_req_o |-> !lsq_req_ent.shadow);
 
 // At ls_go: a request is made iff the spec does not trap, and the access is
-// split iff the spec accesses a second word. Exception: early loads (RAM
+// split iff the spec accesses a second word (a failed SC writes nothing, so
+// its wr_snd is meaningless; its word access is aligned). Exception: early loads (RAM
 // region only, ls_pipeline decode_early_load_addr) skip the request-side
 // CHERI check and are checked at the response, so a trapping early load may
 // still issue a read.
@@ -214,7 +215,7 @@ Mem_TrapRead:  assert property (data_req_o && lsq_req_ent.valid && lsq_req_ent.t
 Mem_GoSplit: assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow && !lsq_head.trap
                               |-> `KLSU.split_misaligned_access ==
                                   (lsq_head.rd ? (!lsq_head.rd_cap && lsq_head.rd_snd)
-                                               : (!lsq_head.wr_cap && lsq_head.wr_snd)));
+                                               : (lsq_head.wr && !lsq_head.wr_cap && lsq_head.wr_snd)));
 // CSR instructions make no memory access in the spec.
 // A trapping entry's rd/wr are meaningless (no access either way).
 Mem_CsrGo:   assert property (`KLSU.csr_go && lsq_head.valid && !lsq_head.shadow && !lsq_head.trap
@@ -223,8 +224,9 @@ Mem_CsrGo:   assert property (`KLSU.csr_go && lsq_head.valid && !lsq_head.shadow
 // Request kind.
 Mem_Kind:  assert property (mem_chk |-> (lsq_req_ent.rd != req_wr) &&
                                         (data_we_o == req_wr));
-Mem_IsCap: assert property (mem_chk |-> data_is_cap_o == (lsq_req_ent.wr ? lsq_req_ent.wr_cap
-                                                                         : lsq_req_ent.rd_cap));
+// (a failed SC is a write request with no spec write: a word access)
+Mem_IsCap: assert property (mem_chk |-> data_is_cap_o == (req_wr ? (lsq_req_ent.wr && lsq_req_ent.wr_cap)
+                                                                 : lsq_req_ent.rd_cap));
 Mem_Idx:   assert property (mem_chk |-> !lsq_req_idx ||
                                         (req_wr ? (lsq_req_ent.wr_snd && !lsq_req_ent.wr_cap)
                                                         : (lsq_req_ent.rd_snd && !lsq_req_ent.rd_cap)));

@@ -19,10 +19,11 @@
 // AMOs (cmplx_unit) are one spec step (s0_cmplx, at CSM_ISSUE_SPECIAL) but
 // two LSU requests and two scoreboard entries: a read (amo_flag 0100, no GPR
 // write, carries the spec trap) and a write (amo_flag 1000, carries wX).
-// The LS follower gets a read entry at the step and the write entry in the
-// next cycle (cmplx_unit cannot request the write earlier: AMO_WAIT_RD needs
-// the read response); the scoreboard follower takes cmplx_sbd_wr writes
-// from the step (read) or from amo_rec_* (write).
+// The LS follower gets a read entry at the step and the write entry when
+// ls_pipeline accepts cmplx_unit's write request (AMO_WRITE, after the read
+// response), so every follower entry matches a request Kudu holds; the
+// scoreboard follower takes cmplx_sbd_wr writes from the step (read) or
+// from amo_rec_* (write).
 
 localparam int SbdDepth = 8;
 localparam int LsqDepth = 4;
@@ -311,30 +312,34 @@ always_comb begin
   lsq_null.valid = 1'b0;
 end
 
-// AMO entries: the read part at the step, the write part one cycle later.
-lsq_ent_t amo_rd_ent, amo_wr_ent_q;
-logic     amo_wr_pend_q;
+// AMO entries: the read part at the step, the write part (recorded at the
+// step) when Kudu's write request is accepted, with the request decoded then.
+lsq_ent_t amo_rd_ent, amo_wr_ent_q, amo_wr_ent;
+logic     amo_wr_push;
+
+assign amo_wr_push = `KDUT.cmplx_sbd_wr && !amo_sbd_rd;
 
 always_comb begin
   amo_rd_ent          = s0_lent;
   amo_rd_ent.wr       = 1'b0;
   amo_rd_ent.wr_snd   = 1'b0;
   amo_rd_ent.wr_cap   = 1'b0;
+  // the step's mshwm update belongs to the write (group M chains the
+  // entries' pre_mshwm -> mshwm in program order)
+  amo_rd_ent.mshwm    = s0_lent.pre_mshwm;
+  amo_wr_ent          = amo_wr_ent_q;
+  amo_wr_ent.kreq     = `KDUT.ls_pipeline_i.lsu_req_dec;
 end
 
 always_ff @(posedge clk_i or negedge rst_ni) begin
   if (!rst_ni) begin
-    amo_wr_pend_q <= 1'b0;
     amo_wr_ent_q  <= lsq_null;
-  end else begin
-    amo_wr_pend_q <= s0_cmplx && !s0_trap && !`KDUT.cmt_flush;
-    if (s0_cmplx) begin
-      amo_wr_ent_q          <= s0_lent;
-      amo_wr_ent_q.rd       <= 1'b0;
-      amo_wr_ent_q.rd_snd   <= 1'b0;
-      amo_wr_ent_q.rd_cap   <= 1'b0;
-      amo_wr_ent_q.amo_flag <= 4'b1000;
-    end
+  end else if (s0_cmplx) begin
+    amo_wr_ent_q          <= s0_lent;
+    amo_wr_ent_q.rd       <= 1'b0;
+    amo_wr_ent_q.rd_snd   <= 1'b0;
+    amo_wr_ent_q.rd_cap   <= 1'b0;
+    amo_wr_ent_q.amo_flag <= 4'b1000;
   end
 end
 
@@ -345,10 +350,10 @@ logic lsq_push0, lsq_push1, lsq_pusha, lsq_push, lsq_go;
 
 assign lsq_push0    = `KISS.ir0_issued & `KISS.ir0_pl_sel[3];
 assign lsq_push1    = `KISS.ir1_issued & `KISS.ir1_pl_sel[3];
-assign lsq_pusha    = s0_cmplx | amo_wr_pend_q;
+assign lsq_pusha    = s0_cmplx | amo_wr_push;
 assign lsq_push     = lsq_push0 | lsq_push1 | lsq_pusha;
 assign lsq_push_ent = s0_cmplx      ? amo_rd_ent   :
-                      amo_wr_pend_q ? amo_wr_ent_q :
+                      amo_wr_push   ? amo_wr_ent   :
                       lsq_push0     ? s0_lent      : s1_lent;
 assign lsq_go       = `KLSU.ls_go | `KLSU.csr_go;
 

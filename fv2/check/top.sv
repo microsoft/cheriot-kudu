@@ -252,6 +252,9 @@ module kudu_e2e_top (
 `include "checks.sv"
 `include "inv.sv"
 `include "fetch.sv"
+`ifdef E2E_LIVE
+`include "live.sv"
+`endif
 
 endmodule
 

@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Instantiate a JasperGold run directory from a flow template (README.md §8).
-# usage: mkrun.sh <template.tcl> <rundir> [mem_GB=64] [timeout_min=1200]
+# usage: mkrun.sh <template.tcl> <rundir> [mem_GB=80] [timeout_min=1200]
 # Writes <rundir>/run.tcl (@RUNDIR@ and @FV2@ substituted), empty.init (the
 # free initial state of the stage-2 step runs) and go.sh, which submits the
 # job to the interactive LSF queue. Run <rundir>/go.sh to start it; the
@@ -12,7 +12,7 @@
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n 6,11p "$0"; exit 1; }
 FV2="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TPL="$(readlink -f "$1")"; D="$(readlink -m "$2")"; MEM=${3:-64}; TMO=${4:-1200}
+TPL="$(readlink -f "$1")"; D="$(readlink -m "$2")"; MEM=${3:-80}; TMO=${4:-1200}
 T=${T:-/home/scratch/fortress/kunyanliu/e2e_tools}
 JG=${JG:-/home/cad/tools/cadence/jasper/jasper_2024.03/bin/jg}
 mkdir -p "$D"
