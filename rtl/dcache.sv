@@ -153,8 +153,8 @@ module dcache import super_pkg::*; # (
   // unaligned 32-bit or 16-bit accesses
   // let's not include those in the cache load case to simplif things a little
   assign unaligned_access = ~lsu_req_info_i.is_csr &
-                            ((lsu_req_info_i.data_type==2'b00) && (lsu_req_info_i.addr[1:0]!=2'b00)) ||
-                            ((lsu_req_info_i.data_type==2'b01) && (lsu_req_info_i.addr[0]  !=1'b0)); 
+                            (((lsu_req_info_i.data_type==2'b00) && (lsu_req_info_i.addr[1:0]!=2'b00)) ||
+                            ((lsu_req_info_i.data_type==2'b01) && (lsu_req_info_i.addr[0]  !=1'b0))); 
   
   assign waw_act_match =  (waw_act_i.valid[0] && (waw_act_i.rd0 == fwd_info_o.addr1)) ||
                           (waw_act_i.valid[1] && (waw_act_i.rd1 == fwd_info_o.addr1));

@@ -218,7 +218,7 @@ module ir_decoder import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; #
         rf_we         = 1'b1;
         cheri_clc_en  = cheri_pmode && (instr[14:12] == 3'b011);
         illegal_insn  = (instr[14:13] == 2'b11) ||
-                        & (~cheri_pmode && (instr[14:12] == 3'b011));
+                        (~cheri_pmode && (instr[14:12] == 3'b011));
       end
 
       //////////////////////
@@ -276,7 +276,7 @@ module ir_decoder import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; #
                 {5'b00010},           // cpop
                 {5'b00100},           // sext.b
                 {5'b00101}:           // sext.h
-                  illegal_insn  = ~RV32M;
+                  illegal_insn  = ~RV32B;
                 default: begin
                   illegal_insn = 1'b1;
                 end
@@ -287,7 +287,7 @@ module ir_decoder import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; #
             7'b010_0100,  // bclri
             7'b011_0100:  // binvi
             begin
-              illegal_insn  = ~RV32M;  
+              illegal_insn  = ~RV32B;  
             end
 
             default: begin
@@ -304,22 +304,22 @@ module ir_decoder import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; #
   
             7'b011_0000:     // rori
             begin
-              illegal_insn  = ~RV32M;  
+              illegal_insn  = ~RV32B;  
             end
 
             7'b001_0100:     // orc.b
             begin               
-              illegal_insn  = ~(RV32M && (instr[24:20] == 5'b00111));
+              illegal_insn  = ~(RV32B && (instr[24:20] == 5'b00111));
             end
 
             7'b011_0100:     // rev8 
             begin               
-              illegal_insn  = ~(RV32M && (instr[24:20] == 5'b11000));
+              illegal_insn  = ~(RV32B && (instr[24:20] == 5'b11000));
             end
 
             7'b010_0100:     // bexti
             begin
-              illegal_insn  = ~RV32M;  
+              illegal_insn  = ~RV32B;  
             end
             default: begin
               illegal_insn = 1'b1;
