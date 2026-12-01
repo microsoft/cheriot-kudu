@@ -628,7 +628,7 @@ module issuer import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; # (
   assign ir1_target = get_target(ir1_mis_cause, ir1_dec, ir1_jalr_target_i);
   
   assign csr_mispredict_o = ctrl_fsm_cs[CSM_DECODE] & 
-                            (mispredict[0] && ir0_issued) || (mispredict[1] && ir1_issued);
+                            ((mispredict[0] && ir0_issued) || (mispredict[1] && ir1_issued));
 
   assign ir_flush_o = pc_set_o;   // always flush IR/fetch stage for explicit pc_set
   assign ir_hold_o  = 1'b0;       // no longer used
