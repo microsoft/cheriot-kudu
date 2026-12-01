@@ -375,7 +375,7 @@ module kudu_fcov_id
 
 
     // sysctl.valid is the OR of seven decode terms and csrw is one of them, so
-    // it has to be sampled here too: a CSR write to mstatus/mie raises valid
+    // it has to be sampled here too: a CSR write to mstatus/mie (or any cpuctrl access) raises valid
     // with all six of the other bits clear, which is not an illegal encoding.
     // The terms come from mutually exclusive opcodes -- fence.i is MISC_MEM
     // funct3==1, ecall/ebreak/mret/dret/wfi are SYSTEM funct3==0 decoded by a
@@ -847,9 +847,11 @@ module kudu_sva_id
     s.wfi    = (i == 32'h1050_0073);
     s.fencei = (i[6:0] == 7'h0f) && (i[14:12] == 3'b001);
     // csrrw/csrrwi always write; csrrs/c(i) write only with a non-zero rs1/uimm
+    // (mstatus, mie); any access to cpuctrl, read or write, is serialized
     s.csrw   = (i[6:0] == 7'h73) && (i[14:12] != 3'b000) &&
-               !(i[13] && (i[19:15] == 5'h0)) &&
-               ((i[31:20] == 12'h300) || (i[31:20] == 12'h304));   // mstatus, mie
+               ((!(i[13] && (i[19:15] == 5'h0)) &&
+                 ((i[31:20] == 12'h300) || (i[31:20] == 12'h304))) ||
+                (i[31:20] == 12'h7c0));
     s.valid  = s.ecall | s.ebrk | s.mret | s.dret | s.wfi | s.fencei | s.csrw;
     return s;
   endfunction
@@ -913,7 +915,7 @@ module kudu_sva_id
                                         (insn[31:25] == 7'h01)))));
 
     // rtl/ir_decoder.sv:130-140: special-case (sysctl) flags of legal instructions match
-    // their exact encodings (ecall/ebreak/mret/dret/wfi/fence.i/mstatus|mie write).
+    // their exact encodings (ecall/ebreak/mret/dret/wfi/fence.i/mstatus|mie write, any cpuctrl access).
     AssertDecSysctlRef: assert property (@(posedge clk_i) disable iff (!rst_ni)
       legal |-> (dec_res[k].sysctl == ref_sysctl(insn)));
 

@@ -219,9 +219,19 @@ separate databases, applicable goals, exclusions and closure results.
 The CHERIoT report combines PMODE=0 and PMODE=1 coverage; the RV32 report covers
 CHERIoTEn=0 only. Do not combine the two hardware builds, even for RV32 tests.
 The current campaign focuses on **KuduCfg1**. The eventual target is the same
-two-report structure for **every supported kudu_cfg** (KuduCfg1/1x/2/3),
+two-report structure for **every supported kudu_cfg** (KuduCfg1/2/3),
 not a single score merged across pipelines.
 Record the actual elaborated configuration, not merely a command-line label.
+
+**PMODE strategy:** PMODE=0 and PMODE=1 are not separate campaigns, runs or
+reports. Tests at either PMODE merge into the one CHERIoT database. Where a
+goal depends on the runtime mode, the coverage model expresses this with a
+cross against the PMODE or CHERI-active coverpoint, for example ISA
+**x_instruction_pmode** and the **x_rv32i_*_type_pmode** crosses. The mode
+coverpoints themselves are TOP/LSU **cp_pmode** and ID **cp_cheri_pmode**. Add
+such a cross whenever a requirement must be met in a specific mode. Without
+one, a merged bin or code-coverage hit says nothing about the mode it was hit
+in.
 
 Within the combined CHERIoT report, all 30 ISA instruction-encoding
 coverpoints are crossed with the instruction-associated **cheri_active** mode.
@@ -239,7 +249,7 @@ exceeds four axes, and source-free operations never acquire dummy sources.
 
 | Dimension | Planned coverage |
 |---|---|
-| Pipeline configuration | KuduCfg1 initially; eventually all supported KuduCfg1/1x/2/3 elaborations, with both hardware reports above |
+| Pipeline configuration | KuduCfg1 initially; eventually all supported KuduCfg1/2/3 elaborations, with both hardware reports above |
 | Hardware/runtime mode | Separate RV32-only and CHERIoT hardware reports; combine both runtime modes only within CHERIoT hardware, preserving instruction-associated mode information for delayed/retired events |
 | Instruction set | RV32I/M/C and enabled A/B operations, CHERIoT operations and compressed forms, CSRs, legal operands and architecturally specified traps |
 | Dependencies | RAW/WAW, per-register write/CHERI reservations crossed with slot hazards, forwarding/reservation bit pairs, x0, source/destination aliasing, simultaneous writes, ready/stalled pipeline combinations and both physical-to-logical slot mappings |
@@ -255,9 +265,9 @@ unbounded Cartesian product.
 
 **Configuration selection:** the current simulation testbench selects
 KuduCfg2 for selector 2, KuduCfg3 for 3, and KuduCfg1 otherwise. The default
-selector 1 therefore matches the current KuduCfg1 campaign. KuduCfg1x remains
-a future campaign target and needs an explicit simulation selection before
-claiming its configuration closure.
+selector 1 therefore matches the current KuduCfg1 campaign. KuduCfg1x is an
+experimental configuration only, not a functional one, and is not part of the
+verification campaign.
 
 CHERIoT-specific coverpoints and crosses sample only with
 **CHERIoTEn == 1 && cheri_pmode_i == 1**. Saved decode/transaction metadata
