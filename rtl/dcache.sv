@@ -7,7 +7,7 @@
 //   - 1 cycle access time with small clk2q delay
 //   - use data forwarding for cache hits
 //   - 1 word per cacheline
-//     QQQ currently 32-bit only - may expand to 64-bit in the future
+//     currently 32-bit only - may expand to 64-bit in the future
 //   - only cache integer accesses (not capabilities)
 //
 module dcache import super_pkg::*; # (

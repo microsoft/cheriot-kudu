@@ -218,7 +218,8 @@ module fetch_fifo64 import super_pkg::*; #(
     first_word_err  = 0;
     second_word_err = 0;
 
-    // QQQ note we don't completely handle fetch_err for unalignedFetch case here yet
+    // Unaligned fetch is still only experimental
+    // note we don't completely handle fetch_err for unalignedFetch case here yet
     // if unalignedFetch is actually used then need to find a solution
     if ((~in_valid_i & ~valid_q[1] & valid_q[0]) | (in_valid_i & ~valid_q[0])) begin   // 1 entry available
       first_word_err = (~valid_q[0] & in_err_i) || (valid_q[0] & err_q[0]);

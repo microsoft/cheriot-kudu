@@ -184,7 +184,7 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
 
   cpu_ctrl_t       cpu_ctrl;
 
-  assign cheri_tsafe_en = CHERIoTEn;   // QQQ for now - tie to an input or CSR?
+  assign cheri_tsafe_en = CHERIoTEn & cheri_pmode_i & cpu_ctrl.tsafe_en;
 
   regfile regfile_i (
      // Clock and Reset
@@ -725,7 +725,6 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
     .clk_i         (clk_i          ),
     .rst_ni        (rst_ni         ),
     .cheri_pmode_i (cheri_pmode_i  ),
-    // .tsafe_en_i    (1'b0 )
     .tsafe_en_i    (cheri_tsafe_en )
   );
 `endif

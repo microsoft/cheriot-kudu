@@ -1444,8 +1444,6 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
     logic                     tselect_we;
     logic [BrkptNum-1:0] tmatch_control_we;
     logic [BrkptNum-1:0] tmatch_value_we;
-    // Trigger comparison result
-    logic [BrkptNum-1:0] trigger_match;
 
     // Write select
     assign tselect_we = csr_we_int32 & debug_mode_i & (csr_addr_i == CSR_TSELECT);
@@ -1551,19 +1549,25 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
     assign tselect_rdata        = 'b0;
     assign tmatch_control_rdata = 'b0;
     assign tmatch_value_rdata   = 'b0;
-    assign trigger_match_o      = 'b0;
+
+    assign tmatch_control_o     = 'b0;
+
+    for (genvar i = 0; i < BrkptNum; i++) begin 
+      assign tmatch_value_o[i] = 'b0;
+    end
   end
 
   //////////////////////////
   // CPU control register //
   //////////////////////////
   localparam cpu_ctrl_t CpuCtrlRstVal = '{
+    tsafe_en        : CHERIoTEn,
     data_ind_timing : DataIndTiming,
     const_fetch     : 1'b0,
     dcache_en       : CFG.DCacheEn,
     pdt_en          : 1'b1,
     alt_en          : CFG.AltEnable,
-    ra_pdt_en       : CFG.PredictRA 
+    ra_pdt_en       : CFG.PredictRA
   };
 
   assign cpu_ctrl_o = cpuctrl_q;
@@ -1577,6 +1581,7 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
   assign cpuctrl_wdata.pdt_en          = cpuctrl_wdata_raw.pdt_en;
   assign cpuctrl_wdata.alt_en          = CFG.AltEnable & cpuctrl_wdata_raw.alt_en;
   assign cpuctrl_wdata.ra_pdt_en       = CFG.PredictRA & cpuctrl_wdata_raw.ra_pdt_en;
+  assign cpuctrl_wdata.tsafe_en        = CHERIoTEn & cpuctrl_wdata_raw.tsafe_en;
 
   ibex_csr #(
     .Width     ($bits(cpu_ctrl_t)),
@@ -1639,7 +1644,7 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
 
   // legalize CSR wdata values for MTTC/MVTVEC and MEPCC
   logic        rv32_mepc_wr, rv32_mtvec_wr, cheri_mpecc_wr, cheri_mtcc_wr;
-  logic        rv32_decc_wr, cheri_depcc_wr;
+  logic        rv32_depc_wr, cheri_depcc_wr;
   logic [31:0] new_addr_tmp;     
   reg_cap_t    mtvec_xepc_rcap;
   full_cap_t   scr_wfcap1, scr_wfcap2;

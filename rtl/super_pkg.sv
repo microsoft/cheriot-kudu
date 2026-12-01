@@ -18,6 +18,7 @@ package super_pkg;
 `endif
 
   typedef struct packed {
+    logic        tsafe_en;
     logic        data_ind_timing;
     logic        const_fetch;
     logic        dcache_en;
