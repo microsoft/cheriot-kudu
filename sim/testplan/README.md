@@ -382,6 +382,38 @@ an incorrect sampling guard, an RTL defect, an unsupported configuration,
 or a genuinely unreachable state. Use waveform/trace evidence or formal
 analysis where appropriate before adding an exclusion.
 
+#### Unreachable coverage holes
+
+Holes shown to be unreachable are recorded here with their evidence. No
+exclusion file has been written for them yet, so they still count as misses
+in the urg scores.
+
+| Hole | Condition | Evidence |
+|---|---|---|
+| **rtl/issuer.sv** line 596 | **ctrl_fsm_cs** = CSM_WAIT_CMPLX and **cmt_err_i** (the CSM_CMT_FLUSH transition) | JasperGold: cover **hr_cmplx_cmt_err** unreachable, assert **hr_a_cmplx_cmt_err** proven |
+| **rtl/lsu_if.sv** line 112 | **lsif_fsm_q** = DLY1 and **flush_i** | JasperGold: cover **hr_dly1_flush** unreachable, assert **hr_a_dly1_flush** proven |
+
+Script: **fv/fv_hr_holes.tcl** (**run_hr_holes**), documented in the fv
+README. Run notes (2026-11-28, conf1):
+
+- The 68 G0_Long helper lemmas are proven, then assumed, in the same session.
+- Sanity covers on the neighbouring states are reached in 5-8 cycles, so the
+  environment does not make the holes vacuous: CSM_WAIT_CMPLX, DLY1, and
+  CSM_WAIT_FINAL with cmt_err_i.
+- Neither hole was hit by the campaign or by
+  [rtl_cov_hr_holes](direct_tests.md).
+
+Limits of the proof: it holds only under the fv/ environment, which is
+KuduCfg1 with CHERIoTEn = 1 and these global assumptions:
+
+- **cheri_pmode_i** = 1;
+- **boot_addr_i** = 0x8000_0000;
+- a data grant in the request cycle or the next;
+- a data response exactly one cycle after the grant.
+
+The instruction bus is unconstrained. PMODE = 0, other configurations and
+longer data-bus stalls are covered only by the simulation evidence.
+
 Proposed execution cadence is a small smoke after relevant changes, regular
 directed and differential regressions, broader seeded/configuration campaigns,
 and milestone closure reviews plus long-running platform tests. Automated

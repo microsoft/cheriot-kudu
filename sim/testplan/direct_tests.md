@@ -194,6 +194,7 @@ time of writing; the authoritative status is in the bug logs.
 | rtl_bug_step_ebreak_cause | 071 | 3 | stock, regr | PASS (071 Fixed) |
 | rtl_cov_step_trap | none (coverage) | 6 | stock, regr | PASS |
 | rtl_cov_misc_holes | none (coverage) | 6 | stock, regr | PASS |
+| rtl_cov_hr_holes | none (coverage) | 8 | stock, regr | PASS |
 | rtl_bug_irq_withdraw | 072 | 2 | shadow (collide TB), post hook | DEFER (072 Waived) |
 | rtl_bug_dbg_req_withdraw | 073 | 2 | shadow (collide TB), post hook | DEFER (073 Waived) |
 | rtl_bug_rvfi_intr_stale_pc | 074 | 2 | shadow (RVFI dump), post hook | PASS (074 Fixed) |
@@ -388,6 +389,39 @@ output lines and the pre-fix symptom.
 - **rtl_bug_split_store_err** (KUDU-052): split accesses where exactly one half
   is unmapped. Checks mcause, mtval and rd, and that the mapped half is
   untouched or holds exactly the non-faulting bytes.
+- **rtl_cov_hr_holes** (coverage test, no KUDU id): generated sequences
+  (gen_cases_hr.py) for the high-risk holes left by the coverage campaign.
+  Case 80 (both ISAs): a store, then a data-cache-hit load of x6, then 0-3
+  nops, then a consumer that reads the forwarded x6: SC or AMOADD data, LR/SC
+  address, or an illegal JALR, branch or load. Each sequence runs with a cold
+  and a warm line, and with the consumer in IR0 or IR1. Closes
+  **x_fwd_producer_consumer** ls x atomic and ls x bad. Case 81 (both ISAs):
+  LR.W and SC.W, each followed by every ordered pair of IR categories (ALU,
+  LOCAL, LS, MULT, DIV, JAL, JALR). Each pair runs plain, with an illegal IR0
+  or IR1, behind a faulting load (commit error), and behind an MMIO halt
+  request. Interrupt lines 0-2 stay unmasked, so random interrupts land while
+  the LR/SC is in flight. Targets the AMO rows of **x_ir_special_ex**
+  (lsif_req_dly and lsu_req). Merged with a 28-run sweep of random
+  interrupt, debug-request and wait-state seeds, it closes 127 of the 181 AMO
+  cells. Most of the remaining 54 have a JAL or JALR in IR0, mainly under a
+  commit error. The debug ROM returns at once if no mailbox has been
+  published yet, so random debug requests during startup are safe. The text is
+  larger than 16 KB, so the test has
+  its own link scripts with data at 0x80010000. Eight runs:
+  - rv32, cheriot (PMODE=0) and cheri (PMODE=1), each with and without wait
+    states;
+  - cheriot and cheri with random interrupts, debug requests and wait states.
+
+  The other two high-risk holes are not targeted. JasperGold
+  (**fv/fv_hr_holes.tcl**) proves them unreachable under the fv/
+  environment: conf1 CHERIoT kudu_top, PMODE=1 and a 1-cycle data bus. The
+  two holes are:
+  - **rtl/issuer.sv** CSM_WAIT_CMPLX with cmt_err (the transition to
+    CSM_CMT_FLUSH);
+  - **rtl/lsu_if.sv** line 112, a flush while in DLY1.
+
+  The evidence and the limits of the proof are in
+  [README.md, Unreachable coverage holes](README.md#unreachable-coverage-holes).
 
 ### 4.6 CHERIoT capabilities, MSHWM and revocation
 
@@ -519,3 +553,8 @@ rtl_cov_misc_holes (6 runs, all PASS on HEAD) was then added as a coverage
 test for holes left by the coverage campaign; it is not tied to a KUDU id.
 The expected run_all totals become 174 runs: 156 PASS, 7 XFAIL and 11 DEFER,
 and the bug regression grows by the same 6 runs.
+
+rtl_cov_hr_holes (8 runs, all PASS on HEAD) was then added as a coverage
+test for the high-risk holes; it is not tied to a KUDU id. The expected
+run_all totals become 182 runs: 164 PASS, 7 XFAIL and 11 DEFER, and the bug
+regression grows by the same 8 runs.
