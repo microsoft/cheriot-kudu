@@ -1507,7 +1507,7 @@ immediate assertions are checked in simulation only.
 | cmplx | **cp_transition** wr_flush, write_hold; **cp_is_amo.not_amo** | **AssertCmplxWriteOneCycle**, **AssertSvaCmplxStart** | AMO write lasts one cycle; the complex unit only runs AMOs |
 | lsu | **cp_ds.rdy_no_out**, **cp_flush_busy.hit** | **AssertLsDsRdyValid**, **AssertLsNotBusyAtFlush** | Handshake; no flush while busy |
 | lsu | **x_ls_type_2** sc_scalar, align_cached_scalar | **AssertReqScFaultIsCap**, **AssertReqScalarAlignUncached** | Request classification |
-| lsu | **cp_resp_early_cheri_cause** store causes, **cp_resp_clrperm.no_mc_keeps_lg_lm**, **x_access_err.cap_illegal**, **cp_tsafe_en.off** | **AssertRespEarlyCheriCauseReachable**, **AssertRespClrpermMcImpliesLgLm**, **AssertIllegalInsnRespNotCap**, **AssertTsafeTiedOn** | LSU response encodings |
+| lsu | **cp_resp_early_cheri_cause** store causes, **cp_resp_clrperm.no_mc_keeps_lg_lm**, **x_access_err.cap_illegal** | **AssertRespEarlyCheriCauseReachable**, **AssertRespClrpermMcImpliesLgLm**, **AssertIllegalInsnRespNotCap** | LSU response encodings |
 | dcache | **x_inflight_fwd.word_st_same_miss** | **AssertWordStSameWordHit** | A word store to the same word hits |
 | isa | **cp_rd.x0**, shifted **cp_mem_rmask/wmask**, **cp_target_align.odd**, **cp_mode** 1-3 | **AssertIsaRdX0NoData**, **AssertIsaMemMaskUnshifted**, **AssertIsaTargetEven**, **AssertIsaModeTied** (simulation) | RVFI encodings |
 | isa | **tagged_reserved**, **tagged_above_max** in every generated cross with a CS1 reserved or exponent axis | **AssertIsaTaggedCapEncoding** (simulation) | Tagged CS1, CS2 and CD never carry the reserved bit or CEXP 1--6 (exponent 25--30); only CSetHigh sets the reserved bit and its result is untagged |

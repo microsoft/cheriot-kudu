@@ -823,12 +823,12 @@ module kudu_fcov_lsu
     // ======================================================================
     // 12.3 Temporal safety
     // ======================================================================
-    // kudu_top ties cheri_tsafe_en = CHERIoTEn (AssertTsafeTiedOn); revisit
-    // if it becomes a real input or CSR.
+    // tsafe_en is cpu_ctrl[6] gated by CHERIoTEn and pmode (rtl/kudu_top.sv),
+    // so software can switch temporal safety off while CHERI is active.
     cp_tsafe_en: coverpoint tsafe_en_i iff (cheri_active) {
       option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
-      bins         on  = {1'b1};
-      illegal_bins off = {1'b0};
+      bins on  = {1'b1};
+      bins off = {1'b0};
     }
     // trvk_en / outstanding scalar coverage lives in the bound trvk module.
   endgroup
@@ -892,10 +892,6 @@ module kudu_fcov_lsu
     (cheri_active && wb_cheri_mode && lspl_valid_o && lspl_output_o.err &&
      (lspl_output_o.mcause == EXC_CAUSE_ILLEGAL_INSN)) |-> !lspl_output_o.is_cap)
     else $error("FCOV: illegal-instruction LS response marked as capability");
-
-  AssertTsafeTiedOn: assert property (
-    @(posedge clk_i) disable iff (!rst_ni) cheri_active |-> tsafe_en_i)
-    else $error("FCOV: tsafe_en low with CHERI active; update cp_tsafe_en");
 
   AssertRespCapTagMatchesClrperm: assert property (
     @(posedge clk_i) disable iff (!rst_ni)
