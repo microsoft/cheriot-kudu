@@ -53,20 +53,33 @@ PC_Cont1: assert property (s1_upd                |-> s1_pc == s0_post_pc);
 
 ////////////////////// GPR operand continuity //////////////////////
 
+// E2E_REVOKE: Kudu clears a revoked CLC result's tag a few cycles after the
+// write (cheri_trvk_stage) and stalls only instructions that use registers
+// as capabilities (ir_decoder rs_cheri). An instruction that reads its
+// sources as integers only (spec semantics, by opcode: OP, OP-IMM, BRANCH,
+// SYSTEM, MISC-MEM; LUI/AUIPC read none) may see the old tag, so its operand
+// tag is not compared. Every other consumer must see the cleared tag.
+function automatic t_Capability rc_op(t_Capability spec, t_Capability dut, logic [31:0] insn);
+`ifdef E2E_REVOKE
+  if (insn[6:0] inside {7'h33, 7'h13, 7'h63, 7'h73, 7'h0f}) dut.tag = spec.tag;
+`endif
+  return dut;
+endfunction
+
 // Operands Kudu forwards must equal the latest spec value of the register
-// (at least as strict: Kudu may have cleared a tag).
+// (rc_op: integer-only uses under E2E_REVOKE ignore the tag).
 Reg_Cont0_Rs1: assert property (
   s0_upd && !s0_irq && s0_dec.rf_ren[0] && (s0_dec.rs1 != 0) && past_has_reg[s0_dec.rs1]
-  |-> alas(past_regs[s0_dec.rs1], op2sail(s0_op.d0)));
+  |-> alas(past_regs[s0_dec.rs1], rc_op(past_regs[s0_dec.rs1], op2sail(s0_op.d0), s0_dec.insn)));
 Reg_Cont0_Rs2: assert property (
   s0_upd && !s0_irq && s0_dec.rf_ren[1] && (s0_dec.rs2 != 0) && past_has_reg[s0_dec.rs2]
-  |-> alas(past_regs[s0_dec.rs2], op2sail(s0_op.d1)));
+  |-> alas(past_regs[s0_dec.rs2], rc_op(past_regs[s0_dec.rs2], op2sail(s0_op.d1), s0_dec.insn)));
 Reg_Cont1_Rs1: assert property (
   s1_upd && s1_dec.rf_ren[0] && (s1_dec.rs1 != 0) && s1_chain_has[s1_dec.rs1]
-  |-> alas(s1_chain_regs[s1_dec.rs1], op2sail(s1_op.d0)));
+  |-> alas(s1_chain_regs[s1_dec.rs1], rc_op(s1_chain_regs[s1_dec.rs1], op2sail(s1_op.d0), s1_dec.insn)));
 Reg_Cont1_Rs2: assert property (
   s1_upd && s1_dec.rf_ren[1] && (s1_dec.rs2 != 0) && s1_chain_has[s1_dec.rs2]
-  |-> alas(s1_chain_regs[s1_dec.rs2], op2sail(s1_op.d1)));
+  |-> alas(s1_chain_regs[s1_dec.rs2], rc_op(s1_chain_regs[s1_dec.rs2], op2sail(s1_op.d1), s1_dec.insn)));
 
 ////////////////////// Serialised steps //////////////////////
 
@@ -178,7 +191,7 @@ for (genvar k = 0; k < 2; k++) begin : g_cmt
   assign is_div = cmt_fpl[k][4] && `KDUT.mult_pipeline_i.wb_reg.flags.is_div;
   Cmt_Wr: assert property (cmt_chk[k] && !cmt_ferr[k] && cmt_fwx_en[k] && (cmt_fwx_addr[k] != 0)
                            |-> cmt_we[k] && (cmt_waddr[k] == cmt_fwx_addr[k]) &&
-                               (is_div || alas(cmt_fwx[k], rfw2sail(cmt_wdata[k]))));
+                               (is_div || alas(cmt_fwx[k], revoke(rfw2sail(cmt_wdata[k]), cmt_frvk[k]))));
   Cmt_DivData: assert property (cmt_chk[k] && !cmt_ferr[k] && cmt_fwx_en[k] && (cmt_fwx_addr[k] != 0) &&
                                 is_div |-> alas(cmt_fwx[k], rfw2sail(cmt_wdata[k])));
   Cmt_NoWr: assert property (cmt_chk[k] && !cmt_ferr[k] && !(cmt_fwx_en[k] && (cmt_fwx_addr[k] != 0))
@@ -188,7 +201,10 @@ end
 ////////////////////// Memory //////////////////////
 
 logic mem_chk;
-assign mem_chk = data_req_o && lsq_req_ent.valid && !lsq_req_ent.shadow && !lsq_req_ent.trap;
+// An entry that traps only because of a data-bus error (E2E_DERR, f_berr)
+// still makes all its spec accesses, so it is checked like a non-trapping one.
+assign mem_chk = data_req_o && lsq_req_ent.valid && !lsq_req_ent.shadow &&
+                 (!lsq_req_ent.trap || f_berr(lsq_req_ent));
 
 // An SC.W always makes a write request; the memory performs it only when the
 // reservation holds (data_sc_fail_i = 0, tied to the spec's sc_ok by
@@ -206,13 +222,16 @@ Mem_NoShadowReq: assert property (data_req_o |-> !lsq_req_ent.shadow);
 // region only, ls_pipeline decode_early_load_addr) skip the request-side
 // CHERI check and are checked at the response, so a trapping early load may
 // still issue a read.
-Mem_GoReq:     assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow && !lsq_head.trap
+Mem_GoReq:     assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow &&
+                                (!lsq_head.trap || f_berr(lsq_head))
                                 |-> data_req_o);
-Mem_GoTrap:    assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow && lsq_head.trap
+Mem_GoTrap:    assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow &&
+                                lsq_head.trap && !f_berr(lsq_head)
                                 |-> !data_req_o || `KLSU.lsu_req_info_i.early_load);
-Mem_TrapRead:  assert property (data_req_o && lsq_req_ent.valid && lsq_req_ent.trap
+Mem_TrapRead:  assert property (data_req_o && lsq_req_ent.valid && lsq_req_ent.trap && !f_berr(lsq_req_ent)
                                 |-> !data_we_o);
-Mem_GoSplit: assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow && !lsq_head.trap
+Mem_GoSplit: assert property (`KLSU.ls_go && lsq_head.valid && !lsq_head.shadow &&
+                              (!lsq_head.trap || f_berr(lsq_head))
                               |-> `KLSU.split_misaligned_access ==
                                   (lsq_head.rd ? (!lsq_head.rd_cap && lsq_head.rd_snd)
                                                : (lsq_head.wr && !lsq_head.wr_cap && lsq_head.wr_snd)));
@@ -296,6 +315,25 @@ Bus_InstrReqHold: assert property (instr_req_o && !instr_gnt_i |=> instr_req_o &
 Bus_DataReqHold:  assert property (data_req_o && !data_gnt_i
                                    |=> data_req_o && $stable({data_addr_o, data_we_o, data_be_o, data_is_cap_o}) &&
                                        (!data_we_o || $stable(data_wdata_o)));
+// Outstanding responses fit the ghost queues of top.sv: the LSU has at most
+// one data request outstanding, and the prefetch buffer at most IQD on the bus.
+Bus_DataOne:      assert property (data_req_o && data_gnt_i |-> !data_rsp_due || data_rvalid_i);
+Bus_InstrRoom:    assert property (iq_push |-> (32'(iq_cnt) < IQD) || iq_pop);
+// Ghost queue shape (only needed with *_RSP_MAX > 1): ages saturate at
+// *_RSP_MAX - 1 and strictly decrease from the oldest entry, so at most
+// IRSP_MAX requests are on the bus.
+if (IRSP_MAX > 1) begin : g_inv_iq
+  Inv_Q_ICnt: assert property (32'(iq_cnt) <= IQD);
+  for (genvar j = 0; j < IQD; j++) begin : g_age
+    Inv_Q_IAgeMax: assert property (32'(iq_age[j]) < IRSP_MAX);
+    if (j + 1 < IQD) begin : g_ord
+      Inv_Q_IAgeOrd: assert property (32'(iq_cnt) > j + 1 |-> iq_age[j] > iq_age[(j + 1) % IQD]);
+    end
+  end
+end
+if (DRSP_MAX > 1) begin : g_inv_dq
+  Inv_Q_DAgeMax: assert property (32'(dq_age) < DRSP_MAX);
+end
 
 // Load data: the bus response returns the data given to the spec (symbolic
 // memory). Assumes, not asserts: they tie the free spec read inputs to the
@@ -318,7 +356,7 @@ Mem_RdataCap:     assume property (rsp_chk && lsq_rsp_ent_q.rd_cap
 // SC.W response: the memory reports the reservation outcome the spec was
 // given (both free; this only ties them).
 Mem_ScFail: assume property (data_rvalid_i && lsq_rsp_ent_q.valid && !lsq_rsp_ent_q.shadow &&
-                             !lsq_rsp_ent_q.trap && lsq_rsp_ent_q.sc
+                             (!lsq_rsp_ent_q.trap || f_berr(lsq_rsp_ent_q)) && lsq_rsp_ent_q.sc
                              |-> data_sc_fail_i == !lsq_rsp_ent_q.sc_ok);
 // Memory holds only capabilities software can derive: a tagged capability is
 // well formed (E <= 24, 0 <= base <= top <= 2^32). Kudu and Sail legitimately
@@ -342,6 +380,54 @@ Mem_SpecRdCapWF0: assume property (s0_mem_read && s0_mem_read_cap
 Mem_SpecRdCapWF1: assume property (s1_mem_read && s1_mem_read_cap
                                    |-> cap_well_formed(capBitsToCapability(spec1_rd_tag_i,
                                                                            {spec1_rd_snd_i, spec1_rd_fst_i})));
+
+`ifdef E2E_DERR
+// Data-bus errors: a response carries the bus error the spec was given for
+// that word (rd_err/wr_err, [0] first, [1] second word of a split access).
+// Responses to anything the spec did not access (shadow entries, CHERI
+// traps of early loads, failed SC writes) are error-free.
+logic       rsp_spec;
+logic [1:0] rsp_err_vec;
+assign rsp_spec    = lsq_rsp_ent_q.valid && !lsq_rsp_ent_q.shadow &&
+                     (!lsq_rsp_ent_q.trap || f_berr(lsq_rsp_ent_q));
+assign rsp_err_vec = (lsq_rsp_ent_q.wr || lsq_rsp_ent_q.sc) ? lsq_rsp_ent_q.wr_err : lsq_rsp_ent_q.rd_err;
+Mem_RspErr: assume property (data_rvalid_i |-> data_err_i == (rsp_spec && rsp_err_vec[lsq_rsp_idx_q]));
+
+// A capability access is one 65-bit bus transaction but two words in the
+// spec: only the first word's error is modelled (a second-word error would
+// give the spec mtval addr + 4, which a single transaction cannot express).
+`define KDERR_SPEC(N) \
+  Env_DerrCapRd``N: assume property (s``N``_mem_read_cap  |-> !spec``N``_rd_err_i[1]); \
+  Env_DerrCapWr``N: assume property (s``N``_mem_write_cap |-> !spec``N``_wr_err_i[1]); \
+  /* every word the spec reads/writes consults the bus error of that word */ \
+  for (genvar w = 0; w < 2; w++) begin : g_derr_slot``N \
+    Harness_DerrRd``N: assert property (s``N``_step |-> \
+      (spec``N``_i.data_rd_err_sail_invoke[w] == spec``N``_i.read_ram_sail_invoke[w]) && \
+      (!spec``N``_i.read_ram_sail_invoke[w] || \
+       (spec``N``_i.data_rd_err_sail_invoke_arg_0[w][31:2] == spec``N``_i.read_ram_sail_invoke_arg_1[w][31:2]))); \
+    Harness_DerrWr``N: assert property (s``N``_step |-> \
+      (spec``N``_i.data_wr_err_sail_invoke[w] == spec``N``_i.write_ram_sail_invoke[w]) && \
+      (!spec``N``_i.write_ram_sail_invoke[w] || \
+       (spec``N``_i.data_wr_err_sail_invoke_arg_0[w][31:2] == spec``N``_i.write_ram_sail_invoke_arg_1[w][31:2]))); \
+  end
+
+`KDERR_SPEC(0)
+`KDERR_SPEC(1)
+`undef KDERR_SPEC
+
+logic derr_rsp;
+assign derr_rsp = data_rvalid_i && data_err_i;
+Cov_DerrLoad:   cover property (derr_rsp && lsq_rsp_ent_q.rd && !lsq_rsp_ent_q.rd_cap && (lsq_rsp_ent_q.amo_flag == 4'b0000));
+Cov_DerrStore:  cover property (derr_rsp && lsq_rsp_ent_q.wr && !lsq_rsp_ent_q.wr_cap && (lsq_rsp_ent_q.amo_flag == 4'b0000));
+Cov_DerrCapLd:  cover property (derr_rsp && lsq_rsp_ent_q.rd_cap);
+Cov_DerrCapSt:  cover property (derr_rsp && lsq_rsp_ent_q.wr_cap);
+Cov_DerrSnd:    cover property (derr_rsp && lsq_rsp_idx_q);
+Cov_DerrAmoRd:  cover property (derr_rsp && (lsq_rsp_ent_q.amo_flag == 4'b0100));
+Cov_DerrAmoWr:  cover property (derr_rsp && (lsq_rsp_ent_q.amo_flag == 4'b1000));
+Cov_DerrLr:     cover property (derr_rsp && (lsq_rsp_ent_q.amo_flag == 4'b0001));
+Cov_DerrSc:     cover property (derr_rsp && (lsq_rsp_ent_q.amo_flag == 4'b0010));
+Cov_DerrTrap:   cover property (derr_rsp ##[1:8] `KDUT.csr_save_cause);
+`endif
 
 ////////////////////// CSR instructions //////////////////////
 

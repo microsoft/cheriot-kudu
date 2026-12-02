@@ -30,6 +30,30 @@ clear -all
 # SYNTHESIS drops the tracer and simulation-only code; KUDU_FORMAL_RTL selects
 # the Jasper-friendly regfile read mux (as in fv/kudu.jp.f).
 set rtlDefs {+define+SYNTHESIS +define+CHERIoT +define+KUDU_FORMAL_RTL}
+# Instruction-bus errors (README 4.4): E2E_IERR=1 uses the spec built with
+# fetch_bus_err (upstream_spec/out_ierr) and removes Env_NoInstrErr.
+if {[info exists ::env(E2E_IERR)] && $::env(E2E_IERR)} {
+  set specBld $tools/upstream_spec/out_ierr
+  lappend rtlDefs +define+E2E_IERR
+}
+# Data-bus errors (README 4.4): E2E_DERR=1 uses the spec built with
+# data_rd_err/data_wr_err as well (upstream_spec/out_derr, a superset of
+# out_ierr, so it implies E2E_IERR) and removes Env_NoDataErr.
+if {[info exists ::env(E2E_DERR)] && $::env(E2E_DERR)} {
+  set specBld $tools/upstream_spec/out_derr
+  if {[lsearch $rtlDefs +define+E2E_IERR] < 0} {lappend rtlDefs +define+E2E_IERR}
+  lappend rtlDefs +define+E2E_DERR
+}
+# Load-time revocation (README 4.4): E2E_REVOKE=1 models one symbolic revoked
+# heap granule on both sides (any spec build) instead of Env_NoRevoke.
+if {[info exists ::env(E2E_REVOKE)] && $::env(E2E_REVOKE)} {
+  lappend rtlDefs +define+E2E_REVOKE
+}
+# Bus timing bounds (README 4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
+# E2E_DRSP_MAX override the defaults in check/top.sv.
+foreach v {E2E_IGNT_MAX E2E_DGNT_MAX E2E_IRSP_MAX E2E_DRSP_MAX} {
+  if {[info exists ::env($v)] && $::env($v) ne ""} {lappend rtlDefs +define+$v=$::env($v)}
+}
 
 set rtlFiles {
   cheri_pkg csr_pkg super_pkg kudu_cfg_pkg

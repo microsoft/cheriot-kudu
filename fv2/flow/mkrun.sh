@@ -7,8 +7,10 @@
 # usage: mkrun.sh <template.tcl> <rundir> [mem_GB=80] [timeout_min=1200]
 # Writes <rundir>/run.tcl (@RUNDIR@ and @FV2@ substituted), empty.init (the
 # free initial state of the stage-2 step runs) and go.sh, which submits the
-# job to the interactive LSF queue. Run <rundir>/go.sh to start it; the
-# results go to <rundir>/res.txt, jg.out and, for each cex, a .vcd.
+# job to the interactive LSF queue (E2E_IERR, E2E_DERR, E2E_REVOKE and the
+# E2E_*GNT_MAX/E2E_*RSP_MAX bus timing bounds, if
+# set at mkrun time, are passed on). Run <rundir>/go.sh to start it; the results go to <rundir>/res.txt,
+# jg.out and, for each cex, a .vcd.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n 6,11p "$0"; exit 1; }
 FV2="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +23,13 @@ sed -e "s#@RUNDIR@#$D#g" -e "s#@FV2@#$FV2#g" "$TPL" > "$D/run.tcl"
 cat > "$D/go.sh" <<EOF
 #!/bin/bash
 source $T/env.sh
+${E2E_IERR:+export E2E_IERR=$E2E_IERR}
+${E2E_DERR:+export E2E_DERR=$E2E_DERR}
+${E2E_REVOKE:+export E2E_REVOKE=$E2E_REVOKE}
+${E2E_IGNT_MAX:+export E2E_IGNT_MAX=$E2E_IGNT_MAX}
+${E2E_DGNT_MAX:+export E2E_DGNT_MAX=$E2E_DGNT_MAX}
+${E2E_IRSP_MAX:+export E2E_IRSP_MAX=$E2E_IRSP_MAX}
+${E2E_DRSP_MAX:+export E2E_DRSP_MAX=$E2E_DRSP_MAX}
 cd $FV2
 submit -i -q interactive -m $MEM -t $TMO --resource=CORES/6 $JG -batch -fpv -allow_unsupported_OS -proj $D/jgproj $D/run.tcl > $D/jg.out 2>&1
 EOF

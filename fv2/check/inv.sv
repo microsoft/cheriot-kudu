@@ -625,6 +625,28 @@ Inv_D_RspDue:    assert property (data_rsp_due == ((`KLSU.ls_fsm_cs == 3'd2) ||
                                                    (inv_ls_idle && `KLSU.outstanding_resp_q &&
                                                     !`KLSU.csr_go_q && !`KLSU.req_err_q)));
 Inv_D_RspEnt:    assert property (data_rsp_due |-> lsq_rsp_ent_q.valid);
+// The pending response belongs to the LSU's current entry (granted requests
+// are never shadow, Mem_NoShadowReq): its first word while the second waits
+// (WAIT_RVALID_MIS), else the last word of the access. Needed once a
+// response can lag its grant (RSP_MAX > 1).
+// (lsq_ent_t is unpacked: compare the fields the bus/response checks use)
+function automatic logic f_ent_eq(lsq_ent_t a, lsq_ent_t b);
+  return (a.valid == b.valid) && (a.shadow == b.shadow) && (a.trap == b.trap) &&
+         (a.pc == b.pc) && (a.insn == b.insn) && (a.csr == b.csr) &&
+         (a.rd == b.rd) && (a.rd_snd == b.rd_snd) && (a.rd_cap == b.rd_cap) &&
+         (a.rd_fst_addr == b.rd_fst_addr) && (a.rd_snd_addr == b.rd_snd_addr) &&
+         (a.rd_fst_data == b.rd_fst_data) && (a.rd_snd_data == b.rd_snd_data) && (a.rd_tag == b.rd_tag) &&
+         (a.wr == b.wr) && (a.wr_snd == b.wr_snd) && (a.wr_cap == b.wr_cap) && (a.wr_tag == b.wr_tag) &&
+         (a.wr_fst_addr == b.wr_fst_addr) && (a.wr_snd_addr == b.wr_snd_addr) &&
+         (a.wr_fst_data == b.wr_fst_data) && (a.wr_snd_data == b.wr_snd_data) &&
+         (a.wr_fst_be == b.wr_fst_be) && (a.wr_snd_be == b.wr_snd_be) &&
+         (a.sc == b.sc) && (a.sc_ok == b.sc_ok) && (a.sc_addr == b.sc_addr) && (a.amo_flag == b.amo_flag) &&
+         (a.rd_err == b.rd_err) && (a.wr_err == b.wr_err) && (a.kreq == b.kreq);
+endfunction
+Inv_D_RspCur:    assert property (data_rsp_due |-> f_ent_eq(lsq_rsp_ent_q, lsq_cur_q) && !lsq_rsp_ent_q.shadow);
+Inv_D_RspIdxMis: assert property ((`KLSU.ls_fsm_cs == 3'd2) |-> !lsq_rsp_idx_q);
+Inv_D_RspIdx:    assert property (data_rsp_due && inv_ls_idle |->
+                                  lsq_rsp_idx_q == f_kreq_split(`KLSU.lsu_req_info_q));
 Inv_D_ReqIdxMis: assert property ((`KLSU.ls_fsm_cs == 3'd1) |-> !lsq_req_idx_q);
 Inv_D_ReqIdxRv:  assert property ((`KLSU.ls_fsm_cs == 3'd2) |-> lsq_req_idx_q);
 Inv_D_ReqIdxGnt: assert property ((`KLSU.ls_fsm_cs == 3'd3) |-> lsq_req_idx_q == `KLSU.handle_misaligned_q);
@@ -1104,6 +1126,22 @@ for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqa
 end
 Inv_F_CurAddr: assert property (`KLSU.outstanding_resp_q && !lsq_cur_q.shadow && !lsq_cur_q.trap |->
                                 f_addr_ok(lsq_cur_q));
+`ifndef E2E_DERR
+// Without data-bus errors the spec's rd/wr_err inputs are 0, so no stored
+// entry has f_berr; otherwise a trapping entry would count as making its bus
+// requests (mem_chk) with unconstrained addresses (RSP_MAX > 1 step cex).
+for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqnb
+  Inv_F_LsqNoBerr: assert property (!f_berr(lsq_mem[k]));
+end
+Inv_F_NoBerr: assert property (!f_berr(lsq_cur_q) && !f_berr(lsq_rsp_ent_q) && !f_berr(amo_wr_ent_q) &&
+                               !f_berr(csr_ent1_q) && !f_berr(csr_ent2_q) && !amo_rec_werr_q);
+`endif
+`ifndef E2E_REVOKE
+// Without revocation the spec never revokes a loaded tag (s0/s1_rvk = 0).
+for (genvar e = 0; e < SbdDepth; e++) begin : g_inv_norvk
+  Inv_F_NoRvk: assert property (!fol_rvk[e]);
+end
+`endif
 
 // Store data. f_req_eq leaves wdata out; lsu_if passes it through unchanged
 // except that req_dly_tmp (DLY1 output, copied to req_hold_q by xfr2hold1)
@@ -1565,11 +1603,14 @@ Inv_M_ShPast:    assert property (past_valid && shadow_q && !e_older_pend |-> m_
 
 ////////////////////// Group G: fetch front end //////////////////////
 
-// Env_NoInstrErr: no fetch error is ever stored in the prefetch buffer, the
-// ALT table, or the IR stage FIFOs (all reset to 0).
+// Env_NoInstrErr (without E2E_IERR): no fetch error is ever stored in the
+// prefetch buffer, the ALT table, or the IR stage FIFOs (all reset to 0).
+// With E2E_IERR, fetch.sv ties the stored error flags to memory instead.
 `define KPF `KDUT.if_stage_i.prefetch_buffer_i
+`ifndef E2E_IERR
 Inv_G_FErrIn:  assert property (!`KPF.instr_err_in);
 Inv_G_FErrQ:   assert property (`KPF.fifo_i.err_q == '0);
+`endif
 // fetch_fifo64's precomputed instr1 addresses track instr_addr_q. Out of
 // reset all three are zero until the first clear (boot pc_set), and nothing
 // has been fetched yet: no fetch data, request or IR entry. The issuer is
@@ -1585,9 +1626,11 @@ Inv_G_FAddrP: assert property (
    (`KPF.rdata_outstanding_q == '0) &&
    (`KIRS.gen_stage0_buffer.s0_fifo.wr_ptr_q == `KIRS.gen_stage0_buffer.s0_fifo.rd_ptr_q) &&
    (`KDUT.ir_valid == '0)));
+`ifndef E2E_IERR
 for (genvar i = 0; i < 2; i++) begin : g_inv_galt
   Inv_G_FErrAlt: assert property (`KPF.fifo_i.gen_alt.alt_table[i].err == '0);
 end
+`endif
 // Mirror of branch_predict dec_target (UseBtb = 0 target computation).
 function automatic logic [31:0] g_dtgt(super_pkg::ir_reg_t r);
   logic [31:0] i32, ij, ib;
@@ -1607,7 +1650,9 @@ endfunction
 for (genvar i = 0; i < int'(KuduE2eCfg.IrS0Depth); i++) begin : g_inv_gs0
   super_pkg::ir_reg_t r;
   assign r = super_pkg::ir_reg_t'(`KIRS.gen_stage0_buffer.s0_fifo.fifo_mem[i]);
+`ifndef E2E_IERR
   Inv_G_FErrS0: assert property (!r.errs.fetch_err);
+`endif
   Inv_G_AltIdS0: assert property (!r.alt_id[1]);
   // Predicted branch/JAL targets are branch_predict's dec_target (pc + imm,
   // compressed forms decoded from the raw low parcel); PredictUseBtb = 0, so
@@ -1627,7 +1672,9 @@ end
 for (genvar i = 0; i < 2; i++) begin : g_inv_gs1
   super_pkg::ir_dec_t d;
   assign d = super_pkg::ir_dec_t'(`KIRS.gen_stage1.s1_fifo.fifo_mem[i]);
+`ifndef E2E_IERR
   Inv_G_FErrS1: assert property (!d.errs.fetch_err);
+`endif
   Inv_G_AltIdS1: assert property (!d.alt_id[1]);
   Inv_G_PtgtS1: assert property (d.ptaken && (d.is_branch || d.is_jal) |-> d.ptarget[31:0] == d.btarget);
   // A predicted JALR is ret-style, so branch_unit's ptarget == cs1 check is exact.

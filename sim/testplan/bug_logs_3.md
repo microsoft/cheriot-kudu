@@ -16,6 +16,9 @@ continue from `bug_logs_2.md` (KUDU-001..069).
     stopped.
   - Round 6 (2026-11-14) re-reproduced FE4-1 and DBG-A, then resumed all six
     areas from the round-5 state.
+  - Round 10 (2026-11-30) checked the debug support against the Debug spec
+    history from 0.13.2 to 1.0. See
+    [Debug spec 1.0 compatibility](#debug-spec-10-compatibility-round-10-2026-11-30).
 - **References:** CHERIoT Sail
   (`/home/scratch/fortress/kunyanliu/kudu_temp/cheriot_sail_dii_20261013_155851`),
   cheriot-ibex (`sim/run_ibex`), the RISC-V privileged spec 1.12, and the
@@ -68,6 +71,10 @@ a wrong cause; mepc, dpc and the resume point are correct. The later FPV run
 found KUDU-075, which does save an odd mepc/dpc, and KUDU-076, another
 wrong-cause bug. After the KUDU-075 fix it found KUDU-077, where an odd
 DEPCC written by the debugger survives to dret (since fixed).
+
+The round-10 items DS10-1..3 are not bugs against the Debug 0.13.2
+baseline. They are differences from Debug 1.0, listed separately in
+[Debug spec 1.0 compatibility](#debug-spec-10-compatibility-round-10-2026-11-30).
 
 ---
 
@@ -573,6 +580,181 @@ DEPCC written by the debugger survives to dret (since fixed).
 - **Suggested fix:** add `cheri_depcc_wr` to the is_mepcc argument at
   `rtl/cs_registers.sv:1661`:
   `(rv32_mepc_wr | rv32_depc_wr | cheri_mepcc_wr | cheri_depcc_wr)`.
+
+---
+
+## Debug spec 1.0 compatibility (round 10, 2026-11-30)
+
+The project's debug baseline is Debug spec 0.13.2, and none of the items
+below violates it. Each is a difference from the ratified Debug 1.0 spec, to
+be fixed only if the project moves to 1.0.
+
+- **RTL:** `4472c7f` plus uncommitted edits to `issuer.sv`, `ir_decoder.sv`
+  and `dcache.sv`. None of the edits touches CSR or debug logic.
+- **Spec sources** (`riscv/riscv-debug-spec`, clone in
+  `/home/scratch/fortress/kunyanliu/dret_check_1130_1349/riscv-debug-spec`):
+  - 0.13.2 is branch `v0.13-release` at `4e0bb0f` (2019-03-25), the last
+    0.13.x release (`bugfixes.tex` lists 0.13.1 and 0.13.2).
+  - 1.0 is tag `1.0` at "Set as v1.0 Ratified" (2025-02-21).
+- **References:** cheriot-ibex behaves the same way for DS10-1 and DS10-2, so
+  the golden-trace diff cannot catch them. The Sail model has no debug mode.
+
+| ID | Spec change | Severity | Location | Summary | Reproducer |
+|---|---|---|---|---|---|
+| DS10-1 | 1.0 only ([#503](https://github.com/riscv/riscv-debug-spec/pull/503)) | Low (CSR-visible; no memory effect today) | `rtl/cs_registers.sv:789-791` | DRET to a privilege below M leaves `mstatus.MPRV` set | `/home/scratch/fortress/kunyanliu/rtl_review10_LGyJ8w` |
+| DS10-2 | 1.0 only ([#458](https://github.com/riscv/riscv-debug-spec/pull/458)) | Very low (debugger-visible) | `rtl/cs_registers.sv:691-715` | `dcsr.ebreaks` is writable although S-mode is not implemented | `/home/scratch/fortress/kunyanliu/dcsr_ebreaks_1130_1356` |
+| DS10-3 | 1.0, a matter of interpretation ([#512](https://github.com/riscv/riscv-debug-spec/pull/512)) | Very low | `rtl/cs_registers.sv:569-592`, `:629-631` | `tinfo` is not implemented (access is illegal) | `/home/scratch/fortress/kunyanliu/dcsr_ebreaks_1130_1356` |
+
+Each reproducer directory holds `main.S`, `rom.S` (debug ROM), `build.sh`,
+`run.sh` and per-config `conf{1,2,3}/{sim.log,trace_kudu_core.log}`. The
+`simv32` builds come from
+`/home/scratch/fortress/kunyanliu/regr_rtlfix_1130_0934/conf{1,2,3}/build`.
+Rebuild with `./build.sh` and run with `submit -i ./run.sh`.
+
+### DS10-1: DRET to U-mode does not clear mstatus.MPRV
+
+- **Status:** Open. This is a Debug 1.0 compatibility gap, not a bug against
+  0.13.2.
+- **Location:** `rtl/cs_registers.sv:789-791`. DRET only sets
+  `priv_lvl_d = dcsr_q.prv`. MRET (`:793-809`) also clears `mstatus.mprv`
+  when `mpp != M`. cheriot-ibex has the same code
+  (`cheriot-ibex/rtl/ibex_cs_registers.sv:814-816`).
+- **Spec:**
+  - 0.13.2 (`core_debug.tex`): "executing dret in Debug Mode changes pc to
+    the value stored in dpc. The current privilege level is changed to that
+    specified by prv in dcsr. The hart is no longer in debug mode." It does
+    not mention MPRV.
+  - 1.0 (`Sdext.adoc`, Resume): "If the new privilege mode is less
+    privileged than M-mode, MPRV in mstatus is cleared."
+  - The clause was added by PR #503 (`4ab79d7`, 2019-11-26), after 0.13.2.
+    1.0 lists it under "Minor Changes from 0.13 to 1.0". It mirrors the
+    privileged-spec rule for MRET/SRET (riscv-isa-manual `569d071`), which
+    Kudu implements for MRET.
+- **Observed:** the debug ROM sets `mstatus.MPRV`, programs `dcsr.prv` and
+  `dpc`, then executes DRET. The results are the same on conf1, conf2 and
+  conf3 (`simv32`):
+
+  | Case | Trace | 1.0 expects |
+  |---|---|---|
+  | DRET to M (`dcsr` = 0x400000c3), then `csrr mstatus` | 0x00020000 (MPRV kept) | 0x00020000 |
+  | DRET to U (`dcsr` = 0x400000c0), then `ecall`; the M-mode handler reads `mcause` and `mstatus` | `mcause` = 8 (ecall from U), `mstatus` = 0x00020000 | `mstatus` = 0x00000000 |
+
+  Trap entry updates only MIE/MPIE/MPP, so the MPRV bit is left over from
+  the DRET. All three runs print `MS` (M-mode case kept, U-mode case set)
+  and end by UART in 89, 82 and 95 cycles.
+- **Impact:** only CSR reads see the bit. Its only consumer,
+  `priv_mode_lsu_o` (`rtl/cs_registers.sv:827`), is left unconnected at
+  `rtl/kudu_top.sv:624` (there is no PMP), so no memory access changes.
+  - If a PMP or another privilege-checked data path is added, the stale bit
+    would matter. An M-mode trap handler entered from U-mode would then do
+    its loads and stores with U privilege (MPRV=1, MPP=U). The 1.0 rule
+    exists to remove that hazard.
+  - Until then, a debugger that sets MPRV must clear it before resuming.
+- **Suggested fix (for 1.0 only):**
+  ```systemverilog
+  csr_restore_dret_i: begin // DRET
+    priv_lvl_d = dcsr_q.prv;
+    if (dcsr_q.prv != PRIV_LVL_M) begin
+      mstatus_en     = 1'b1;
+      mstatus_d.mprv = 1'b0;
+    end
+  end
+  ```
+
+### DS10-2: dcsr.ebreaks is writable on a hart without S-mode
+
+- **Status:** Open. This is a Debug 1.0 compatibility gap; 0.13.2 allows it.
+- **Location:** the `CSR_DCSR` write case (`rtl/cs_registers.sv:691-715`)
+  forces `zero0/1/2`, `stepie`, `nmip`, `mprven`, `stopcount` and
+  `stoptime`, but not `ebreaks`. `misa.S` = 0 (`:151`).
+- **Spec:**
+  - 0.13.2 (`xml/core_registers.xml`): `ebreaks` is R/W, with no
+    hardwiring rule.
+  - 1.0: `ebreaks` is WARL, and "This bit is hardwired to 0 if the hart does
+    not support S-mode." This is PR #458 ("dcsr.ebreaks and dcsr.ebreaku are
+    WARL", under "Minor Changes").
+  - `ebreaku` must be 0 only without U-mode, and Kudu has U-mode. The 1.0
+    fields `ebreakvs`, `ebreakvu`, `v`, `cetrig`, `pelp` and `extcause` fall
+    in `zero0` / `zero2` and are already forced to 0.
+- **Observed:** the ROM writes `dcsr` = 0x400020c3 and reads back
+  0x400020c3 on conf1, conf2 and conf3. 1.0 expects 0x400000c3. The runs
+  print `W`.
+- **Impact:** none on execution, because no S-mode ebreak can occur. A 1.0
+  debugger that probes `ebreaks` to detect S-mode would be misled.
+- **Suggested fix (for 1.0 only):** add `dcsr_d.ebreaks = 1'b0;` to the
+  `CSR_DCSR` write case.
+
+### DS10-3: tinfo is not implemented
+
+- **Status:** Note only. Whether 1.0 requires `tinfo` here depends on how the
+  spec is read.
+- **Location:** there is no `CSR_TINFO` (0x7a4) case. The trigger CSRs are
+  at `rtl/cs_registers.sv:569-592`, and the `default` case (`:629-631`)
+  makes the access illegal.
+- **Spec:**
+  - 0.13.2: `tinfo` "may be unimplemented" if `tdata1.type` is not
+    writable. Kudu's `type` is hard-wired to 2 (mcontrol), so this is
+    compliant.
+  - 1.0: `tinfo` is optional "if `tdata1.type` is not writable and
+    `tinfo.version` would be 0". Version 0 means the spec as of commit
+    `5a5c078` (2023-02-02); version 1 means ratified 1.0.
+  - All the differences between versions 0 and 1 concern `mcontrol6`, which
+    Kudu does not implement. On a strict reading, a hart claiming 1.0 would
+    report version 1 and therefore need `tinfo`, reading `version` = 1 and
+    `info` = 0x0004.
+- **Observed:** in M-mode, `csrr a4, tinfo` traps with `mcause` = 2 on
+  conf1, conf2 and conf3. The runs print `I`.
+- **Impact:** none. A debugger that gets an illegal `tinfo` falls back to
+  `tdata1.type`, which is the behaviour both versions describe.
+
+### Sweep of the 0.13 → 1.0 change list
+
+This sweep covers every item of 1.0 `introduction.adoc` ("Bugfixes",
+"Incompatible", "Minor", "New Features" and "Incompatible Changes During 1.0
+Stable"). It also compares the 0.13.2 and 1.0 text for Debug Mode, Resume,
+Single Step, `dcsr`, `tselect`, `tdata1-3`, `tinfo` and `mcontrol`.
+
+- **Kudu's debug support:**
+  - It has `dcsr`, `dpc`, `dscratch0/1` and `BrkptNum` mcontrol triggers.
+    These are execute-only, with `dmode` = 1 and `action` = 1 hard-wired;
+    `hit`, `chain` and `timing` are not implemented.
+  - `tdata3`, `mcontext` and `scontext` read as zero. There is no `tinfo`,
+    `tcontrol`, `icount`, `itrigger`, `etrigger`, `mcontrol6` or
+    `textra`.
+- **Debug Module and DTM items:** these are outside the core: #392, #400,
+  #404, #406, #414, #419, #420, #437, #472, #500, #504, #505, #506, #507,
+  #520, #536, #566, #585, #592, #594, #728/#878 and #731.
+
+| Change | Kudu | Result |
+|---|---|---|
+| #503 clear MPRV on resume below M | not cleared | **DS10-1** |
+| #458 `ebreaks`/`ebreaku` WARL, `ebreaks` hard-wired 0 without S-mode | `ebreaks` writable | **DS10-2** |
+| #512 `tinfo.version` | no `tinfo` | **DS10-3** (interpretation) |
+| #405 `stopcount` hart-local | tied to 0 (allowed) | OK |
+| #421 / #449 address triggers on any accessed address | match on the instruction's PC only ("may") | OK |
+| #431 all Trigger Module registers optional | — | OK |
+| #465 NMIs disabled by `stepie` | no NMI; `stepie` tied to 0; `handle_irq` needs `~debug_step_i` (`rtl/issuer.sv:769-770`) | OK |
+| #478 trigger priority vs exceptions | execute-before trigger beats issue-time errors such as fetch access fault and illegal instruction (`rtl/issuer.sv:823-826`), as the 1.0 table requires; `cmt_err_i` belongs to an older instruction | OK |
+| #501 clear `action` when `dmode` is cleared | `dmode` tied to 1 | N/A |
+| #593 `hit` set on fire | `hit` not implemented (optional, reads 0) | OK |
+| #598 / #721 writing 0 to `tdata1` disables the trigger; `tdata2/3` writable when disabled | `execute` <- 0 disables it; `tdata2` always writable in Debug Mode | OK |
+| #722 triggers do not *match* in Debug Mode | `handle_debug` gated by `~debug_mode_q`; there is no `hit` bit to expose a match | OK |
+| #791 unimplemented CSRs are illegal | `tinfo`, `tcontrol` and others hit `default` → illegal | OK |
+| #402, #408, #411, #417, #535, #538, #543, #549, #561, #574, #588, #599, #709, #723/#880, #795, #807 | features or registers not implemented (`textra`, `tcontrol`, `icount`, `itrigger`/`etrigger`, `mcontrol6`, hypervisor, `tmexttrigger`) | N/A |
+| Single Step #511 / #622 ("trap" wording; trigger during step) | interrupts are masked while stepping, so only exceptions can occur; the trigger case matches KUDU-071 | OK |
+| 1.0 Debug Mode list (forward progress; `wrs` as nop; Zicfilp ELP) | no Zawrs/Zicfilp | OK |
+
+- **Privileged spec:** PR #503 mirrors a privileged-spec change, so the
+  1.12 → 1.13 change list (`riscv-isa-manual/src/priv/preface.adoc`) was
+  checked too.
+  - Kudu already sets `misa.B` (`rtl/cs_registers.sv:143`), and `misa`
+    has no write path, so MXL is read-only.
+  - `medelegh` needs S-mode/delegation and does not apply. No other item
+    applies to an M/U-only core.
+- **Not a spec-history item:** M-mode writes to `tselect` are ignored
+  (`rtl/cs_registers.sv:1451` requires `debug_mode_i`). Both 0.13.2 (R/W)
+  and 1.0 (WARL) define `tselect` the same way here. Its classification is
+  still open and was not tested in this round.
 
 ---
 

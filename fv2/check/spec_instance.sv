@@ -201,7 +201,12 @@ assign s0_pre_mtdc      = past_valid ? past_mtdc      : dut_mtdc;
   logic          s``N``_mem_sc; \
   logic [31:0]   s``N``_mem_sc_addr; \
   logic          s``N``_mem_write_tag; \
-  logic          s``N``_mem_write_cap;
+  logic          s``N``_mem_write_cap; \
+  logic [1:0]    s``N``_rd_err; \
+  logic [1:0]    s``N``_wr_err; \
+  logic          s``N``_rvk_en; \
+  logic [31:0]   s``N``_rvk_gran; \
+  logic          s``N``_rvk;
 
 `KSPEC_DECL(0)
 `KSPEC_DECL(1)
@@ -267,12 +272,18 @@ assign s0_pre_mtdc      = past_valid ? past_mtdc      : dut_mtdc;
     .mem_read_snd_rdata_i (spec``N``_rd_snd_i), \
     .mem_read_tag_i       (spec``N``_rd_tag_i), \
     .mem_read_cap_o       (s``N``_mem_read_cap), \
-    .mem_revoke_en_o      (), \
-    .mem_revoke_granule_o (), \
-    .mem_revoke_i         (1'b0), \
+    .mem_revoke_en_o      (s``N``_rvk_en), \
+    .mem_revoke_granule_o (s``N``_rvk_gran), \
+    .mem_revoke_i         (s``N``_rvk), \
     .mem_sc_o             (s``N``_mem_sc), \
     .mem_sc_addr_o        (s``N``_mem_sc_addr), \
     .mem_sc_ok_i          (spec``N``_sc_ok_i), \
+    .fetch_err_lo_i       (s``N``_dec.errs.fetch_err && !s``N``_dec.ferr2w), \
+    .fetch_err_hi_i       (s``N``_dec.errs.fetch_err &&  s``N``_dec.ferr2w), \
+    .data_rd_err_i        (spec``N``_rd_err_i), \
+    .data_wr_err_i        (spec``N``_wr_err_i), \
+    .data_rd_err_o        (s``N``_rd_err), \
+    .data_wr_err_o        (s``N``_wr_err), \
     .mem_write_o          (s``N``_mem_write), \
     .mem_write_snd_gran_o (s``N``_mem_write_snd), \
     .mem_write_fst_addr_o (s``N``_mem_write_fst_addr), \
@@ -287,6 +298,22 @@ assign s0_pre_mtdc      = past_valid ? past_mtdc      : dut_mtdc;
 
 `KSPEC_INST(0, s0_pre)
 `KSPEC_INST(1, s0_post)
+
+// Load-time revocation (README 4.4). Without E2E_REVOKE nothing is revoked
+// (Env_NoRevoke). With it, one symbolic heap granule rvk_ptr_i (index of the
+// 8-byte granule from HeapBase, as Kudu's tsmap_ptr) is revoked when
+// rvk_on_i, and no other; top.sv ties Kudu's tsmap reads to the same map
+// (Env_Tsmap).
+`ifdef E2E_REVOKE
+function automatic logic f_rvk(logic [31:0] gran, logic on, logic [14:0] ptr);
+  return on && (((gran - KuduE2eCfg.HeapBase) >> 3) == 32'(ptr));
+endfunction
+assign s0_rvk = f_rvk(s0_rvk_gran, rvk_on_i, rvk_ptr_i);
+assign s1_rvk = f_rvk(s1_rvk_gran, rvk_on_i, rvk_ptr_i);
+`else
+assign s0_rvk = 1'b0;
+assign s1_rvk = 1'b0;
+`endif
 
 `undef KSPEC_DECL
 `undef KSPEC_INST

@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+
+workDir="./temp_riscv_test"
+echo "work directory: $workDir"
+
+mkdir -p $workDir 
+rm -rf $workDir/*
+cd $workDir
+ln -s ../bin 
+
+VlogArg1="+define+KUDU_PPL_CFG=1"
+VlogArg2=""
+SimArg="+RISCV_TEST_SUITE +TIMEOUT=10000"
+
+# Loop over args
+for arg in "$@"; do
+  case "$arg" in
+    -conf0) VlogArg1="+define+KUDU_PPL_CFG=0" ;;
+    -conf1) VlogArg1="+define+KUDU_PPL_CFG=1" ;;
+    -conf2) VlogArg1="+define+KUDU_PPL_CFG=2" ;;
+    -conf3) VlogArg1="+define+KUDU_PPL_CFG=3" ;;
+    -cp0) 
+      VlogArg2="+define+CHERIoT"
+      SimArg="$SimArg +PMODE=0"
+      ;;
+    -dw)
+      VlogArg2="+define+KUDU_DW_MULT=1"
+      FileList="kudu_dw.vcs.f"
+      ;;
+    *)
+      echo "Warning: Unknown option $arg" >&2
+      ;;
+  esac
+done
+
+export rtlRoot=../../../rtl
+export verifRoot=../../
+export dwRoot=../../../dw
+
+VlogArgs="$VlogArg1 $VlogArg2"
+echo "$VlogArgs"
+echo "$SimArg"
+
+#vcs -full64 -sverilog -xlrm uniq_prior_final +systemverilogext+sv +lint=TFIPC-L -timescale=1ns/1ps $VlogArgs +define+RISCV_TEST_SUITE +define+NO_FSDB -o simv_riscv_test -f ../kudu.vcs.f
+vcs -full64 -sverilog -xlrm uniq_prior_final +systemverilogext+sv +lint=TFIPC-L -timescale=1ns/1ps $VlogArgs +define+NO_FSDB -o simv_riscv_test -f ../kudu.vcs.f
+
+./simv_riscv_test $SimArg +TEST=rv32ui-p-add
+./simv_riscv_test $SimArg +TEST=rv32ui-p-addi
+./simv_riscv_test $SimArg +TEST=rv32ui-p-and
+./simv_riscv_test $SimArg +TEST=rv32ui-p-andi
+./simv_riscv_test $SimArg +TEST=rv32ui-p-auipc
+./simv_riscv_test $SimArg +TEST=rv32ui-p-beq
+./simv_riscv_test $SimArg +TEST=rv32ui-p-bge
+./simv_riscv_test $SimArg +TEST=rv32ui-p-bgeu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-blt
+./simv_riscv_test $SimArg +TEST=rv32ui-p-bltu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-bne
+./simv_riscv_test $SimArg +TEST=rv32ui-p-fence_i
+./simv_riscv_test $SimArg +TEST=rv32ui-p-jal
+./simv_riscv_test $SimArg +TEST=rv32ui-p-jalr
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lb
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lbu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-ld_st
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lh
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lhu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lui
+./simv_riscv_test $SimArg +TEST=rv32ui-p-lw
+./simv_riscv_test $SimArg +TEST=rv32ui-p-ma_data
+./simv_riscv_test $SimArg +TEST=rv32ui-p-or
+./simv_riscv_test $SimArg +TEST=rv32ui-p-ori
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sb
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sh
+./simv_riscv_test $SimArg +TEST=rv32ui-p-simple
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sll
+./simv_riscv_test $SimArg +TEST=rv32ui-p-slli
+./simv_riscv_test $SimArg +TEST=rv32ui-p-slt
+./simv_riscv_test $SimArg +TEST=rv32ui-p-slti
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sltiu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sltu
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sra
+./simv_riscv_test $SimArg +TEST=rv32ui-p-srai
+./simv_riscv_test $SimArg +TEST=rv32ui-p-srl
+./simv_riscv_test $SimArg +TEST=rv32ui-p-srli
+./simv_riscv_test $SimArg +TEST=rv32ui-p-st_ld
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sub
+./simv_riscv_test $SimArg +TEST=rv32ui-p-sw
+./simv_riscv_test $SimArg +TEST=rv32ui-p-xor
+./simv_riscv_test $SimArg +TEST=rv32ui-p-xori
+
+./simv_riscv_test $SimArg +TEST=rv32uzba-p-sh1add
+./simv_riscv_test $SimArg +TEST=rv32uzba-p-sh2add
+./simv_riscv_test $SimArg +TEST=rv32uzba-p-sh3add
+
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-andn
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-clz
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-cpop
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-ctz
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-max
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-maxu
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-min
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-minu
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-orc_b
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-orn
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-rev8
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-rol
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-ror
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-rori
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-sext_b
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-sext_h
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-xnor
+./simv_riscv_test $SimArg +TEST=rv32uzbb-p-zext_h
+
+./simv_riscv_test $SimArg +TEST=rv32uzbc-p-clmul
+./simv_riscv_test $SimArg +TEST=rv32uzbc-p-clmulh
+./simv_riscv_test $SimArg +TEST=rv32uzbc-p-clmulr
+
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bclr
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bclri
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bext
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bexti
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-binv
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-binvi
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bset
+./simv_riscv_test $SimArg +TEST=rv32uzbs-p-bseti
+
+./simv_riscv_test $SimArg +TEST=rv32ua-p-lrsc
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amoadd_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amoand_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amomaxu_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amomax_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amominu_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amomin_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amoor_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amoswap_w
+./simv_riscv_test $SimArg +TEST=rv32ua-p-amoxor_w

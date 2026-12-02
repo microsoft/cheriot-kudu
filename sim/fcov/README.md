@@ -688,6 +688,11 @@ reported fetch errors. Transfer/word-flow samples exclude clear cycles, because
 the raw FIFO output is suppressed by its parent on a redirect. Occupancy and
 tail-wait observations are intentionally cycle/event samples, not retire counts.
 
+`UnalignedFetch = 1` with `AltEnable = 1` is a prohibited configuration: the
+ALT table assumes 8-byte-aligned fetch words (`alt_nxt_addr_d` in
+`fetch_fifo64`), so ALT recovery resumes 4 bytes off. `kudu_sva_if` rejects
+that combination with an elaboration-time `$fatal`.
+
 ### Decode, execution and load/store children
 
 **Decoder CHERI checks:** **kudu_fcov_id.sv** also reports

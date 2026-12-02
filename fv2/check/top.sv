@@ -19,6 +19,22 @@
 `define KSBD dut.sbd_fifo_i
 `define KLSU dut.ls_pipeline_i.load_store_unit_i
 
+// Bus timing bounds (README 4.4), overridable with +define+ (the flow maps
+// the environment variables of the same names). Grant within 0..*_GNT_MAX
+// cycles of the request; response 1..*_RSP_MAX cycles after the grant.
+`ifndef E2E_IGNT_MAX
+`define E2E_IGNT_MAX 3
+`endif
+`ifndef E2E_DGNT_MAX
+`define E2E_DGNT_MAX 1
+`endif
+`ifndef E2E_IRSP_MAX
+`define E2E_IRSP_MAX 1
+`endif
+`ifndef E2E_DRSP_MAX
+`define E2E_DRSP_MAX 1
+`endif
+
 module kudu_e2e_top (
   input  logic                         clk_i,
   input  logic                         rst_ni,
@@ -66,7 +82,27 @@ module kudu_e2e_top (
   input  logic [31:0]                  spec1_rd_snd_i,
   input  logic                         spec1_rd_tag_i,
   input  logic                         spec1_sc_ok_i
+`ifdef E2E_DERR
+  // Data-bus errors (README 4.4): the bus error of each word the spec
+  // accesses ([0] first, [1] second word), for its reads and its writes.
+ ,input  logic [1:0]                   spec0_rd_err_i,
+  input  logic [1:0]                   spec0_wr_err_i,
+  input  logic [1:0]                   spec1_rd_err_i,
+  input  logic [1:0]                   spec1_wr_err_i
+`endif
+`ifdef E2E_REVOKE
+  // Revocation map (README 4.4): one rigid symbolic revoked heap granule.
+ ,input  logic                         rvk_on_i,
+  input  logic [14:0]                  rvk_ptr_i
+`endif
 );
+
+`ifndef E2E_DERR
+  wire [1:0] spec0_rd_err_i = 2'b00;
+  wire [1:0] spec0_wr_err_i = 2'b00;
+  wire [1:0] spec1_rd_err_i = 2'b00;
+  wire [1:0] spec1_wr_err_i = 2'b00;
+`endif
 
   ////////////////////// Configuration //////////////////////
 
@@ -148,33 +184,125 @@ module kudu_e2e_top (
   Env_BootAddr: assume property (@(posedge clk_i) boot_addr_i == BootAddr);
   Env_HartId:   assume property (@(posedge clk_i) ##1 $stable(hart_id_i));
 
-  // No debug, no bus errors, no revocation. data_sc_fail_i is free; the SC
-  // response is tied to the spec's reservation outcome (Mem_ScFail).
+  // No debug, no data-bus errors, no revocation. Instruction-bus errors are
+  // excluded only without E2E_IERR; with it fetch.sv models them. Data-bus
+  // errors are excluded only without E2E_DERR; with it checks.sv ties each
+  // response's error to the spec (Mem_RspErr). data_sc_fail_i
+  // is free; the SC response is tied to the spec's reservation outcome (Mem_ScFail).
   Env_NoDebugReq: assume property (@(posedge clk_i) !debug_req_i);
+`ifndef E2E_IERR
   Env_NoInstrErr: assume property (@(posedge clk_i) !instr_err_i);
+`endif
+`ifndef E2E_DERR
   Env_NoDataErr:  assume property (@(posedge clk_i) !data_err_i);
+`else
+  // data_err_i is only meaningful with a response.
+  Env_DataErrRvalid: assume property (@(posedge clk_i) data_err_i |-> data_rvalid_i);
+`endif
+`ifndef E2E_REVOKE
   Env_NoRevoke:   assume property (@(posedge clk_i) tsmap_rdata_i == '0);
-
-  // Bus protocol (as fv/fv_fcov_env.sv): a grant only answers a pending
-  // request, a request is granted within 4 (fetch) or 2 (data) cycles, and
-  // each grant gets exactly one response in the next cycle.
-  logic instr_rsp_due, data_rsp_due;
+`else
+  // The revoked granule is fixed for the whole trace, and Kudu's tsmap read
+  // (the cycle after tsmap_cs_o; cheri_trvk_stage samples bit bitpos_q of
+  // the word at the previous tsmap_addr_o) returns the same map the spec
+  // sees (spec_instance.sv f_rvk). Other bits of the word are free.
+  Env_RvkRigid: assume property (@(posedge clk_i) ##1 $stable({rvk_on_i, rvk_ptr_i}));
+  logic        tsmap_rd_q;
+  logic [15:0] tsmap_addr_q;
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
-      instr_rsp_due <= 1'b0;
-      data_rsp_due  <= 1'b0;
+      tsmap_rd_q   <= 1'b0;
+      tsmap_addr_q <= '0;
     end else begin
-      instr_rsp_due <= instr_req_o && instr_gnt_i;
-      data_rsp_due  <= data_req_o && data_gnt_i;
+      tsmap_rd_q   <= tsmap_cs_o;
+      tsmap_addr_q <= tsmap_addr_o;
+    end
+  end
+  logic [4:0] tsmap_bit;
+  assign tsmap_bit = dut.ls_pipeline_i.gen_trvk.cheri_trvk_stage_i.bitpos_q;
+  Env_Tsmap: assume property (@(posedge clk_i) tsmap_rd_q |->
+                              tsmap_rdata_i[tsmap_bit] == (rvk_on_i && ({tsmap_addr_q, tsmap_bit} == 21'(rvk_ptr_i))));
+  // Non-vacuity: Kudu clears a revoked tag; an LR/SC/AMO issues after it.
+  Cov_RvkClr: cover property (@(posedge clk_i) dut.ls_pipeline_i.trvk_en_o && dut.ls_pipeline_i.trvk_clrtag_o);
+  Cov_RvkAmo: cover property (@(posedge clk_i) dut.ls_pipeline_i.trvk_en_o && dut.ls_pipeline_i.trvk_clrtag_o
+                              ##[1:6] (dut.issuer_i.ir0_issued && (dut.issuer_i.ir0_dec.insn[6:0] == 7'h2f)));
+`endif
+
+  // Bus protocol (as fv/fv_fcov_env.sv): a grant only answers a pending
+  // request, a request is granted within E2E_IGNT_MAX (fetch) or E2E_DGNT_MAX
+  // (data) cycles, and each grant gets exactly one response, in order, 1 to
+  // E2E_IRSP_MAX / E2E_DRSP_MAX cycles after it. The defaults (3/1/1/1) are
+  // the fixed timing used so far: a response exactly one cycle after its grant.
+  //
+  // Granted requests awaiting a response are tracked by a ghost queue per bus
+  // (oldest at index 0) with each entry's age (cycles since its grant, minus
+  // one). *_rsp_due means "a response is outstanding" (with *_RSP_MAX = 1 it
+  // arrives this cycle). The LSU has at most one data request outstanding
+  // (Bus_DataOne), so the data queue is a flag; the prefetch buffer has at most
+  // 3 (rdata_outstanding_q), and with *_RSP_MAX = L at most L are on the bus.
+  localparam int IGNT_MAX = `E2E_IGNT_MAX;
+  localparam int DGNT_MAX = `E2E_DGNT_MAX;
+  localparam int IRSP_MAX = `E2E_IRSP_MAX;
+  localparam int DRSP_MAX = `E2E_DRSP_MAX;
+  localparam int IQD      = (IRSP_MAX < 3) ? IRSP_MAX : 3;
+  localparam int IQW      = $clog2(IQD + 1);
+
+  logic           instr_rsp_due, data_rsp_due;
+  logic [IQW-1:0] iq_cnt;
+  logic [31:0]    iq_addr [IQD];
+  logic [3:0]     iq_age  [IQD];
+  logic [3:0]     dq_age;
+  logic           iq_push, iq_pop;
+  logic [IQW-1:0] iq_wr;
+  assign iq_push       = instr_req_o && instr_gnt_i;
+  assign iq_pop        = instr_rvalid_i;
+  assign iq_wr         = iq_cnt - IQW'(iq_pop);
+  assign instr_rsp_due = (iq_cnt != '0);
+
+  function automatic logic [3:0] age_inc(logic [3:0] a, int unsigned lmax);
+    return (32'(a) + 1 >= lmax) ? 4'(lmax - 1) : a + 4'd1;
+  endfunction
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      iq_cnt       <= '0;
+      data_rsp_due <= 1'b0;
+      dq_age       <= '0;
+      for (int i = 0; i < IQD; i++) iq_age[i] <= '0;
+    end else begin
+      iq_cnt       <= iq_cnt + IQW'(iq_push) - IQW'(iq_pop);
+      data_rsp_due <= (data_req_o && data_gnt_i) || (data_rsp_due && !data_rvalid_i);
+      dq_age       <= (data_req_o && data_gnt_i) ? '0 : age_inc(dq_age, DRSP_MAX);
+      for (int i = 0; i < IQD; i++) begin
+        if (iq_push && (IQW'(i) == iq_wr))
+          iq_age[i] <= '0;
+        else if (iq_pop && (i + 1 < IQD))
+          iq_age[i] <= age_inc(iq_age[(i + 1) % IQD], IRSP_MAX);
+        else
+          iq_age[i] <= age_inc(iq_age[i], IRSP_MAX);
+      end
+    end
+  end
+  // Fetch addresses are not reset (as before the queue was added).
+  always_ff @(posedge clk_i) begin
+    for (int i = 0; i < IQD; i++) begin
+      if (iq_push && (IQW'(i) == iq_wr))
+        iq_addr[i] <= instr_addr_o;
+      else if (iq_pop && (i + 1 < IQD))
+        iq_addr[i] <= iq_addr[(i + 1) % IQD];
     end
   end
 
   Env_InstrGntReq:    assume property (@(posedge clk_i) instr_gnt_i |-> rst_ni && instr_req_o);
-  Env_InstrGntWithin: assume property (@(posedge clk_i) instr_req_o |-> ##[0:3] instr_gnt_i);
-  Env_InstrRsp:       assume property (@(posedge clk_i) instr_rvalid_i == instr_rsp_due);
+  Env_InstrGntWithin: assume property (@(posedge clk_i) instr_req_o |-> ##[0:IGNT_MAX] instr_gnt_i);
+  Env_InstrRsp:       assume property (@(posedge clk_i) instr_rvalid_i |-> instr_rsp_due);
+  Env_InstrRspBy:     assume property (@(posedge clk_i) instr_rsp_due && (32'(iq_age[0]) + 1 >= IRSP_MAX)
+                                       |-> instr_rvalid_i);
   Env_DataGntReq:     assume property (@(posedge clk_i) data_gnt_i |-> rst_ni && data_req_o);
-  Env_DataGntWithin:  assume property (@(posedge clk_i) data_req_o |-> ##[0:1] data_gnt_i);
-  Env_DataRsp:        assume property (@(posedge clk_i) data_rvalid_i == data_rsp_due);
+  Env_DataGntWithin:  assume property (@(posedge clk_i) data_req_o |-> ##[0:DGNT_MAX] data_gnt_i);
+  Env_DataRsp:        assume property (@(posedge clk_i) data_rvalid_i |-> data_rsp_due);
+  Env_DataRspBy:      assume property (@(posedge clk_i) data_rsp_due && (32'(dq_age) + 1 >= DRSP_MAX)
+                                       |-> data_rvalid_i);
 
 `ifdef E2E_ZERO_WAIT
   // Optional deep-BMC variant (not the default): every request is granted in

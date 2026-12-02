@@ -8,7 +8,7 @@ FileList="kudu.verilator.f"
 
 for arg in "$@"; do
   case "$arg" in
-    -conf[0-3]) PipelineDef="+define+KUDU_PPL_CFG=${arg#-conf}" ;;
+    -conf[1-3]) PipelineDef="+define+KUDU_PPL_CFG=${arg#-conf}" ;;
     -dw)
       TraceDef="+define+KUDU_DW_MULT=1"
       FileList="kudu_dw.vcs.f"

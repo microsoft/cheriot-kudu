@@ -6,7 +6,7 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25, consolidated rerun showed 8 step failures (fix pending); A and B brought into scope 2026-11-26, stages 1 and 2 being re-closed; stage 3 (liveness) in preparation (check/live.sv and flow/stage3_*.tcl written 2026-11-27, §5.3). Nothing here is part of the regression
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). In progress: instruction-bus errors (E2E_IERR, §4.4), which replace Env_NoInstrErr. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
 or of fv/ (the per-module and fcov FV flows, see fv/README.md).
 
 ## 1. Toolchain
@@ -252,8 +252,10 @@ mtvec/mepc CSR accesses — are kept for the rest of the e2e proof (stages 2
 and 3 as well), not only for stage 1. The A and B extensions were brought
 into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 
-- cheri_pmode_i = 1, constant boot_addr_i and hart_id_i, debug_req_i = 0,
-  no breakpoint triggers.
+- cheri_pmode_i = 1 (Env_Pmode), constant boot_addr_i (Env_BootAddr) and
+  hart_id_i (Env_HartId, free but stable after the first cycle),
+  debug_req_i = 0 (Env_NoDebugReq), no breakpoint triggers. All in
+  check/top.sv.
 - Instruction scope. Since review 1 (2026-11-25, fv_review_1.md gap 3) the
   scope is decided on the raw bits Sail decodes, not on Kudu's decode:
   Env_InsnScope (check/top.sv, insn_in_scope) restricts only 32-bit
@@ -262,6 +264,13 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   the only exclusions are SYSTEM CSR accesses outside the whitelist and to
   mtvec/mepc; OP, OP-IMM (all of B, including illegal encodings) and the AMO
   opcode 0x2f (LR/SC/AMO, including illegal ones) are fully in scope. The
+  whitelist is mstatus (0x300), misa (0x301), mie (0x304), mscratch
+  (0x340), mcause (0x342), mtval (0x343), mvendorid/marchid/mimpid/mhartid
+  (0xf11-0xf14) and mshwm/mshwmb (0xbc1/0xbc2). Excluded: mtvec (0x305) and
+  mepc (0x341) (a Kudu/Sail divergence, §1.1), mip, mstatush, the counters
+  (mcycle, minstret, mhpm*, mcountinhibit), trigger, debug and PMP CSRs,
+  cpuctrl, and the illegal-instruction trap for an unimplemented CSR number.
+  The spec is fed mcycle = 0 and mcounteren = 0. The
   former Env_NoBrkpt assume is an assert (Scope_NoBrkpt: triggers cannot be
   armed), and Scope_IsComp checks Kudu's length decode against the raw low
   bits.
@@ -275,16 +284,88 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   (Mem_ScFail), i.e. the reservation lives in the memory, as in Kudu. A
   failing SC still issues a write request; its data and byte enables are
   unchecked, since the memory drops it.
-- No revocation (Env_NoRevoke). Hence tag comparisons are exact (review 1
-  gap 4): alas/alas_noaddr in spec/cheri.sv let Kudu clear a tag the spec
-  keeps only when E2E_REVOKE is defined; otherwise a spurious tag clear
-  fails the GPR, operand and invariant checks.
+- Revocation: by default none (Env_NoRevoke, tsmap_rdata_i = 0). Hence tag
+  comparisons are exact (review 1 gap 4). With E2E_REVOKE=1 (2026-11-30,
+  bounded checking only) one symbolic heap granule is revoked: free inputs
+  rvk_on_i/rvk_ptr_i, rigid for the whole trace (Env_RvkRigid). The spec
+  clears the tag of a CLC whose loaded capability's base lies in that
+  granule (spec_instance.sv f_rvk, from the spec's mem_revoke_granule
+  output), and Env_Tsmap returns the same bit for Kudu's tsmap read
+  (cheri_trvk_stage); the other bits of the tsmap word are free. Kudu
+  clears the tag a few cycles after the CLC write, so Cmt_Wr compares the
+  committed value with the revoked tag applied (follower fol_rvk,
+  revoke()), and operand checks ignore the tag for instructions that read
+  their sources as integers only (checks.sv rc_op: opcodes OP, OP-IMM,
+  BRANCH, SYSTEM, MISC-MEM); every other use, including LR/SC/AMO, is
+  compared exactly. Covers Cov_RvkClr (reached at 10 cycles) and
+  Cov_RvkAmo show the clear path is reached.
 - dcache off: the harness builds kudu_top with a local copy of KuduCfg1
   with DCacheEn = 0 (cpuctrl.dcache_en then reads 0). This is a harness
   config, not an RTL change. It stays off for the whole e2e proof.
-- Memory responses: bounded grant/response latency, as in fv/fv_fcov_env
-  (reuse those bounds); a symbolic memory model per address for
-  load data and tag.
+- Memory responses (check/top.sv, as fv/fv_fcov_env.sv): a grant only
+  answers a pending request (Env_InstrGntReq, Env_DataGntReq); a fetch
+  request is granted within 0-3 cycles (Env_InstrGntWithin) and a data
+  request within 0-1 (Env_DataGntWithin); each grant gets exactly one
+  response, in order, in the cycle after it (Env_InstrRsp, Env_DataRsp,
+  Env_*RspBy). The bounds are defines (2026-12-01): E2E_IGNT_MAX (3),
+  E2E_DGNT_MAX (1), E2E_IRSP_MAX (1), E2E_DRSP_MAX (1); a response comes
+  1..*_RSP_MAX cycles after its grant. Granted requests are tracked by a
+  ghost queue per bus (iq_cnt/iq_addr/iq_age for fetch, data_rsp_due/dq_age
+  for data); instr_rsp_due/data_rsp_due mean "a response is outstanding",
+  fch_rsp_addr is the queue head and the fetch invariants (Inv_G_FOut,
+  Inv_G_FBusA per entry, Inv_G_FDiscP/FDiscH/FHeldRm) are stated over the
+  outstanding count. Bus_DataOne / Bus_InstrRoom check the queues cannot
+  overflow; Inv_Q_* bound the ages when *_RSP_MAX > 1. The defaults give
+  exactly the old timing (stage-1 A/B: same depths, same runtime). Stage-2
+  L1 (fetch group) step-passes at IRSP=DRSP=1, 2 and 3 with no runtime
+  increase; the full stage 2 at 2-cycle responses is in progress, and the
+  Live_* bounds (§5.3) are not yet derived from the defines. The optional +define+E2E_ZERO_WAIT variant grants
+  every request at once (Env_InstrGntNow, Env_DataGntNow), for deeper BMC.
+- Data-bus errors: by default none (Env_NoDataErr, data_err_i = 0), so
+  load/store access faults from the bus (mcause 5/7) are not exercised.
+  CHERI and misalignment faults, which Kudu raises itself, are in scope.
+  With E2E_DERR=1 (2026-11-30, bounded checking only; implies E2E_IERR) the
+  spec is built from $T/upstream_spec/build_derr (out_derr), where every
+  data word access first asks the new functions data_rd_err/data_wr_err
+  (fun2wires, slot 0 = first word, slot 1 = second word; an AMO reads with
+  rd slot 0 and writes with wr slot 0) and raises a load or store/AMO
+  access fault on an error. Those answers are free inputs per step, so an
+  error need not repeat on a later access to the same word.
+  Harness_DerrRd/Wr check that each answer belongs to a word the spec
+  really accesses, and Mem_RspErr makes each Kudu response carry exactly
+  the error the spec was given for that word; responses to accesses the
+  spec does not make (trap shadow, early CHERI traps, a failing SC's write)
+  are error-free. An entry that traps only on a bus error still makes its
+  bus requests, so it is checked like a non-trapping one (mem_chk, f_berr).
+  A capability access is one 65-bit transaction but two spec words: only
+  a first-word error is modelled (Env_DerrCapRd/Wr), since a second-word
+  error would give the spec mtval = addr + 4. Covers Cov_Derr* show load,
+  capability-load, SC and trap paths reached (7-9 cycles); store,
+  capability-store, second-word, AMO and LR covers were still open at the
+  BMC bound (8-11 cycles).
+- Instruction-bus errors: by default excluded (Env_NoInstrErr,
+  instr_err_i = 0). With E2E_IERR=1 in the environment of the flow scripts
+  (in progress, 2026-11-29) the assumption is dropped: the spec is built
+  from $T/upstream_spec/build_ierr (out_ierr), whose altFetch asks the new
+  function fetch_bus_err (fun2wires, slot 0 = PC, slot 1 = PC + 2) and
+  returns E_Fetch_Access_Fault with mtval = the faulting parcel's address;
+  the harness answers it from Kudu's issued fetch_err/ferr2w flags, and
+  check/fetch.sv ties those flags to the bus (see Instruction fetch). An
+  error is a fixed property of a 64-bit fetch word, like its data: a word
+  that errs once errs on every fetch, so transient errors (one fetch fails,
+  the refetch succeeds) are not modelled.
+- Interrupts (Env_IrqHeld): an asserted irq_* line stays asserted until the
+  core saves a trap cause (any trap, not necessarily that interrupt's).
+  Lines that drop before they are taken are not explored (review 1 gap 6).
+  The spec's mip is Kudu's own mip register (check/abs.sv), so the wiring
+  from irq_*_i to mip is not checked (review 2 gap 7). Kudu has no NMI.
+- Data memory: there is no memory model. Load data and tags are free; the
+  Mem_Rdata* assumes (check/checks.sv) only tie each bus response to the
+  value the spec read for that load, after the request address, size and
+  byte enables have been checked. Store-to-load data flow is therefore not
+  checked end to end (Kudu has no store-to-load forwarding, and the dcache
+  is off, so a load always reads the bus). The SC outcome is tied in the
+  same way (Mem_ScFail, see Atomics).
 - Instruction fetch (gap found and fixed 2026-11-25, check/fetch.sv).
   Until then this section said fetch data was "free, compared against the
   spec insn_bits at issue". It was not: Sail decodes insn_bits_of(ir_dec)
@@ -298,7 +379,8 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   value fch_h (free, never change; the divider-proof trick). Env_FetchMem
   assumes that every fetch response whose granted 8-byte word covers fch_a
   returns fch_h in that lane; all other fetch data stays free. Fetch_Iss0
-  and Fetch_Iss1 assert, at every issue that Sail decodes (s0 in IDEX mode,
+  and Fetch_Iss1 assert, at every issue that Sail decodes (s0 at every
+  non-interrupt step, IDEX or IFERR, since 2026-11-29, before only IDEX;
   s1), that the issued parcel at fch_a equals fch_h: the compressed parcel
   or low half when pc == fch_a, the high half of a 32-bit instruction when
   pc + 2 == fch_a. As fch_a/fch_h are arbitrary, this proves that every
@@ -307,6 +389,16 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   FENCE.I) and external writes to code are out of scope. Covers
   C_FetchIss* (compressed, 32-bit, high half, word-straddling, slot 1)
   show the check fires. Helper invariants Inv_G_F* are in §5.1.
+  With E2E_IERR, the frozen word fch_a[31:3] also has a frozen error flag
+  fch_e: Env_FetchMem makes every response for that word report
+  instr_err_i == fch_e, with fch_h in the lane only when there is no
+  error, and Fetch_Iss0/1 also check that the issued fetch_err/ferr2w
+  flags equal the errors of the parcels at pc and pc + 2. Covers C_FetchErrLo/Hi/Mc show
+  both error positions and the access-fault mcause are reached. The
+  no-error invariants Inv_G_FErrIn/FErrQ/FErrAlt/FErrS0/FErrS1 are then
+  dropped, and the IR-entry data invariants are guarded by "no older entry
+  carries a fetch error" (the errored instruction traps at issue and
+  flushes everything after it).
 - Tagged capabilities loaded from memory are well formed (Mem_RdataCapWF in
   check/checks.sv, cap_well_formed in spec/cheri.sv): E <= 24 and decoded
   bounds 0 <= base <= top <= 2^32, using Sail getCapBoundsBits arithmetic.
@@ -404,7 +496,7 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 | 0 | toolchain, spec generation, design (this doc) | done when the spec elaborates with kudu_top in JG |
 | 1 | bounded per-instruction checks for ALU, branch, jump, CJALR, load/store, CSR, mult/div, single- and dual-issue | (a) every Cov_* cover covered (non-vacuity); (b) no CEX within the exhaustive bound reached by the bounded engines (B/B4/K, default and E2E_ZERO_WAIT environments), with the bound per property recorded; (c) no CEX from a depth-40 bug hunt (engines L/Ht); every CEX explained, real bugs reported. Exhaustive BMC to depth 20-30 is not feasible: the cost grows about 3.5x per cycle (depth 12 in 200 s, 13 in 970 s); deeper guarantees come from stage 2. **Done 2026-11-18** (CEX_TRIAGE.md §1.6): all Cov_* covered; 0 CEX in jobs 047761391/047761525/047761539/047761523; cex-free bound min 8 / median 12 (default env), min 7 / median 11 (zero-wait); 2 harness properties proven unbounded; the L hunt stalled at bound 9. |
 | 2 | unbounded: invariants (follower/scoreboard consistency, DTI on RF/CSR caps, memory alt-LSU lemmas), continuity across both slots | all stage-1 properties proven unbounded. **Done 2026-11-24** (§5.1): step-ordered 3-induction plus from-reset base case, under the §4.4 assumptions (incl. Env_DivLemma, Env_MulLemma) |
-| 3 | liveness: Kudu keeps making spec steps (no deadlock or livelock) unless asleep in WFI with no interrupt pending; a pending enabled interrupt is taken; WFI wakes (§5.3) | (a) every Live_* bounded-response property proven unbounded (Live_D_* dwell lemmas, Live_StepK, Live_Wake, Live_Irq from reset; Live_D_Shadow and Live_Progress with the stage-2 invariants); (b) every Cov_Live_* cover hit; (c) every deadlock mutant (flow/stage3_live_mut.tcl) killed; bounds recorded. Together with stage 2 this gives the top-level theorem: every Kudu run is an infinite sequence of spec steps (or a WFI wait). **In preparation** (files written 2026-11-27, not run yet) |
+| 3 | liveness: Kudu keeps making spec steps (no deadlock or livelock) unless asleep in WFI with no interrupt pending; a pending enabled interrupt is taken; WFI wakes (§5.3) | (a) every Live_* bounded-response property proven unbounded (Live_D_* dwell lemmas, Live_StepK, Live_Wake, Live_Irq from reset; Live_D_Shadow and Live_Progress with the stage-2 invariants); (b) every Cov_Live_* cover hit; (c) every deadlock mutant (flow/stage3_live_mut.tcl) killed; bounds recorded. Together with stage 2 this gives the top-level theorem: every Kudu run is an infinite sequence of spec steps (or a WFI wait). **Done 2026-11-28** (3a/3b/3c; open items in §5.3) |
 
 ### 5.1 Stage 2 method (done 2026-11-24)
 
@@ -575,6 +667,58 @@ have been caught: Sail decoded whatever bits Kudu issued.
 |---|---|---|
 | f1_lane | fetch_fifo64 slot 1, pc[2:1] == 1, 32-bit insn takes rdata128[95:64] instead of [79:48] | BMC: Fetch_Iss1 (depth 7), Fetch_Iss0 (8), Inv_G_FS0D[0] (7) |
 
+Batch 3 (2026-11-29, $T/kudu_e2e/mut3_20261129_153555): the RTL fixes of
+five real Kudu bugs reversed in RTL copies. Each mutant also has an
+activation cover Act_<name> (the mutated logic produces a different value)
+and its negation Dorm_<name>; a mutant whose Dorm_ step-passes cannot be
+caught under the current assumptions, which the table records as dormant.
+Pass 2 here also used a deep step (k = 8, every property assumed for 8
+cycles), since some effects show only at the trap or commit several cycles
+later.
+
+| Mutant | Bug | Result |
+|---|---|---|
+| k001_mtvecrmw | KUDU-001: mtvec CSRS/CSRC write uses the raw operand instead of the set/clear result | Dormant: mtvec CSR accesses are out of scope (§4.4, §1.1); Act_ not reachable |
+| k013_fetcherr | KUDU-013: fetch_fifo64 error flags for a first- or second-word bus error lost | Dormant under Env_NoInstrErr (Act_ not reachable). Caught under E2E_IERR: from-reset BMC Fetch_Iss1 (6 cycles); step Special_Post_Mtval |
+| k015_capmtval | KUDU-015: LSU mtval for a capability/AMO fault is addr_last_q instead of the request address | Step: Inv_F_LsuCause (misaligned access, mcause 4, mtval 0x52 = addr_last_q instead of the request address); from-reset BMC (depth limit) found no cex: the misaligned-access path is deeper than the bound |
+| k034_umodepriv | KUDU-034: U-mode MRET/WFI no longer trap (ir0_mode_err keeps only DRET) | Deep step: Special_Post_Mcause (U-mode MRET, Kudu mcause 0x1c vs spec 0x2); from-reset BMC: Special_TrapSysctl (12 cycles), Special_Post_Mcause (13) |
+| k039_jalrodd | KUDU-039: JALR target bit 0 not cleared | Step: Inv_G_EvenNxt, Inv_G_NxtPc, Inv_G_PcNoneFt |
+
+k001 is the only mutant still dormant; it marks a scope limit (CSR whitelist), not a missing check (§6.1).
+
+Batch 4 (2026-11-30, $T/kudu_e2e/mut4_20261130_093636): four more reversed Kudu fixes, each of
+which needs an event the default environment excludes. They were run three
+ways: as-is (default build, BMC + step), under E2E_DERR or E2E_REVOKE
+(§4.4), and as a deep hunt. From-reset BMC on this harness reaches only
+about 10-13 cycles in an hour, and these bugs need a bus error or a
+revocation plus a trap or commit, 12-17 cycles. The deep hunt therefore
+first covers Act_<name> (or a sharper hazard cover) and then runs
+`prove -from <cover>` on the mutant's relevant properties, so the search
+starts at the end of the cover's witness (found traces include that
+prefix). The same `prove -from` is run on the unmutated RTL as a baseline;
+a mutant counts as caught only when the baseline finds no cex.
+
+| Mutant | Bug | As-is | Caught by (deep hunt) | Baseline (unmutated, same prefix) |
+|---|---|---|---|---|
+| k002_storecause | KUDU-002: store data-bus error reported as load access fault (mcause 5 instead of 7) | Dormant: Act_ unreachable under Env_NoDataErr | E2E_DERR: Special_Post_Mcause (12 cycles), Special_State_Mcause (16) | NCEX 0 in 45 min |
+| k008_amocause | KUDU-008: AMO read bus error gets the load cause instead of store/AMO | Dormant: Act_ unreachable | E2E_DERR: Special_Post_Mcause (13), Special_State_Mcause (17) | NCEX 0 in 47 min |
+| k051_lrschz | KUDU-051: LR/SC/AMO not stalled on a pending revocation tag clear (OPCODE_AMO dropped from rs_cheri) | see note | E2E_REVOKE, from a revoked-CLC hazard cover: Reg_Cont0/1_Rs1/Rs2 (17 cycles; SC.W issued while the CLC's tag clear is pending) | NCEX 0 in 45 min (mutant: first cex at 11 min) |
+| k052_mismtval | KUDU-052 analogue (pre-a6e599e): when a misaligned access's second half is granted with the first word's response, addr_last latches the first word's address, so a second-word bus error reports the wrong mtval | Not caught: Act_ covered at 7 cycles, but BMC (NCEX 0) and the partial step run (job timed out; no cex) find nothing; the wrong address is harmless unless the second word errs | E2E_DERR: Special_Post_Mtval (11 cycles), Special_State_Mtval | NCEX 0 in 44 min (mutant: first cex in 11 s) |
+
+- k051 as-is (default build, mut4_.../runA2): BMC NCEX 0 (Act_ covered
+  at 5 cycles); step: Dorm_ cex plus 16 step cex at length 3 (Cmt_Wr[0/1],
+  Mem_GoReq/GoSplit/Kind/IsCap/Idx/Addr/StoreBe/StoreData/CapStore*), the
+  rest step-pass. Without E2E_REVOKE tsmap_rdata_i = 0 and no tag is ever
+  cleared, so the missing stall is architecturally harmless; the step cex
+  are states the unmutated core never reaches (an AMO issued while a CLC
+  destination is still reserved), which the invariants exclude via the
+  stall. The induction no longer closes, so the flow would not certify the
+  mutant, but there is no concrete failing trace: counted as not caught
+  as-is.
+- All four are caught only by bounded search from a covered prefix. The
+  stage-2 invariants are not extended to DERR/REVOKE, so no step proof
+  exists under these models (§6.1).
+
 ### 5.3 Stage 3 method (liveness)
 
 Stage 2 is a safety result: every step Kudu makes is a spec step. A core
@@ -583,7 +727,8 @@ that hangs passes it vacuously. Stage 3 shows that Kudu keeps stepping.
 **Fairness is already in the environment** (§4.4): fetch requests are
 granted within 4 cycles, data requests within 2, each grant gets one
 response in the next cycle, interrupt lines stay up until taken, and there
-is no debug and no bus error. So every liveness property can be stated as
+is no debug and no bus error (with E2E_IERR, instruction-bus errors are
+allowed; stage 3 has not yet been rerun under it). So every liveness property can be stated as
 bounded response ("within B cycles"), i.e. as a safety property over a
 saturating harness counter, and proven with the stage-1/2 machinery. The
 unbounded forms (s_eventually, +define+E2E_LIVE_NATIVE) are kept for
@@ -719,7 +864,7 @@ WAIT_CMPLX, the committer would pop it and cmplx_unit would hang
   checked with covers for every check (each instruction class retires).
 - Free (undriven) spec inputs are only for registers the instruction does
   not read.
-- Exclusions (debug, dcache, mtvec/mepc CSR accesses) are explicit assumes, not
+- Exclusions (debug, dcache, mtvec/mepc CSR accesses; full list in §6.1) are explicit assumes, not
   silent cut points.
 - Spec strengthening (Kudu clearing more tags than Sail, e.g. load filter)
   is documented per case; with revocation off the tag comparison is exact
@@ -745,6 +890,59 @@ WAIT_CMPLX, the committer would pop it and cmplx_unit would hang
   formally; Sail's divide half is by inspection. Their base case is
   BMC-checked from reset with the real RTL (no cut points), with covers
   showing that each lemma fires.
+
+### 6.1 Limitations (what the proof does not establish)
+
+The stage 1-3 results are theorems about kudu_top under the assumptions
+below. A bug that can only show outside them is not covered (mutation batch
+3: k001 and k013 were dormant for exactly this reason; batch 4: k002,
+k008 and k052 need a data-bus error and k051 a revocation, §5.2). Each row
+names the assume or harness choice; §4.4 gives the justification.
+
+Configuration and scope:
+
+| Limitation | Assumption / where | Consequence | Status |
+|---|---|---|---|
+| CHERIoT mode only | Env_Pmode (top.sv) | the RV32-compatible mode (cheri_pmode_i = 0) is not verified | open |
+| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x/2/3, the dcache and the DesignWare multiplier are not verified | open (dcache: review 1 gap 5) |
+| No debug | Env_NoDebugReq; Scope_NoBrkpt | debug mode, dret, dcsr/dpc, triggers not verified | by decision 2026-11-18 |
+| CSR scope | Env_InsnScope (insn_in_scope) | mtvec/mepc accesses (a known Kudu/Sail divergence), mip, mstatush, counters (KUDU-019 sits here), trigger/debug/PMP CSRs, cpuctrl, and the unknown-CSR trap are not verified; the spec gets mcycle = 0, mcounteren = 0 | open |
+| Wrong-path pruning | Env_InsnScope applies to every valid IR entry, including entries later flushed | wrong-path side effects of an out-of-scope CSR instruction are not explored | open (review 2 gap 5) |
+| No PC wrap | Env_NoPcWrap | an instruction ending at 2^32 is not verified (the spec is undefined there) | spec limit |
+| Self-modifying code | fetch.sv memory model (memory constant while fetched) | stores to code, FENCE.I and external code writes are not verified | open |
+| Lossy MEPCC read | Env_NoDivGRd0/1 (spec_instance.sv) | CSpecialRW reads of an MEPCC built from a malformed PCC are not compared (Kudu divergence G, §1.1) | accepted divergence |
+| Spec deviations | §1.1 | where the spec was changed to follow Kudu, Kudu is checked against the changed spec | documented per item |
+
+Environment:
+
+| Limitation | Assumption / where | Consequence | Status |
+|---|---|---|---|
+| Bus timing | Env_*GntReq/GntWithin/Rsp (top.sv) | only 0-3 (fetch) / 0-1 (data) grant delay and a response exactly one cycle after the grant; variable response latency is not explored | open (review 1 gap 2) |
+| No data-bus errors | Env_NoDataErr (default build) | load/store/AMO bus access faults are not verified by stages 1-3 | E2E_DERR model (§4.4), bounded checking only |
+| No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified | being removed: E2E_IERR (§4.4) |
+| Deterministic fetch errors | fch_e frozen per word (fetch.sv, E2E_IERR) | a transient error (fails once, then succeeds) is not explored | open |
+| Capability second-word bus error | Env_DerrCapRd/Wr (checks.sv, E2E_DERR) | a bus error that the spec would attribute to the upper word of a CLC/CSC is not explored (Kudu makes one 65-bit transaction) | by design |
+| No revocation | Env_NoRevoke (default build) | the load filter / tsmap port and revocation tag clearing are not verified by stages 1-3 | E2E_REVOKE model (§4.4), bounded checking only |
+| One revoked granule | Env_RvkRigid (top.sv, E2E_REVOKE) | at most one heap granule is revoked, fixed for the whole trace; revocation changing while code runs, several revoked granules and the other bits of a tsmap word are not explored | open |
+| Interrupt lines held | Env_IrqHeld | a line that drops before it is taken is not explored; stage 3 liveness depends on it | open (review 1 gap 6) |
+| mip from Kudu | abs.sv dut_mip | irq_*_i to mip wiring not checked | open (review 2 gap 7) |
+| No memory model | Mem_Rdata*, Mem_ScFail (checks.sv) | load data are free and tied to the spec's read; store-to-load data flow is not checked end to end (sound only while there is no store forwarding and no dcache) | open (review 1 gap 5) |
+| Well-formed capabilities in memory | Mem_RdataCapWF, Mem_RdataCapWFAny, Mem_SpecRdCapWF0/1 | Kudu and Sail behaviour on malformed tagged encodings is not compared | justified, not proven by a memory invariant |
+| Failing SC data | Atomics (§4.4) | write data and byte enables of a failing SC.W are not checked | by design (memory drops it) |
+
+Lemmas and proof method:
+
+| Limitation | Where | Consequence | Status |
+|---|---|---|---|
+| Divider datapath | Env_DivLemma | inside the e2e harness the divider result is assumed; covered instead by the divfv Jasper proof and z3 (RTL half) and by inspection (Sail half) | Sail half by inspection |
+| Multiplier datapath | Env_MulLemma | the same, covered by LEC, mulpipe and mulnarrow | proven outside the harness |
+| Formal-only RTL | +define+KUDU_FORMAL_RTL (regfile read mux) | the proven regfile read path is not the synthesised one (trivially equivalent) | SEC not run (review 1 gap 11) |
+| Reset values | PC_Boot only; the first pre-state is copied from Kudu | Kudu's reset values of the root capabilities and CSRs are not compared with Sail's | open (review 2 gap 2) |
+| Shadow writes | cmt_chk excludes shadow entries | a trap-shadow register or CSR write is caught only indirectly (later Reg_Cont) | open (review 2 gap 3) |
+| DUT-sourced constants | misa, vendor/arch/impl IDs from Kudu / csr_pkg | not independently checked | open (review 1 gap 10) |
+| Liveness bounds | stage 3 Live_* bounded-response form | proven bounds (up to 14900 cycles) are only upper bounds; 13 Cov_Live_* covers are not yet hit, and the native s_eventually forms stay undetermined (§5.3) | open items in §5.3 |
+| E2E_IERR | in progress | stages 1-3 are closed without it; with it, stage 2 and stage 3 are not yet re-proven. The widened Fetch_Iss0 (every non-interrupt step) also needs a stage-2 rerun in the default build | in progress 2026-11-29 |
+| E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open 2026-11-30 |
 
 ## 7. Layout
 
@@ -825,6 +1023,30 @@ Each run writes <rundir>/jg.out, res.txt (one line per property: status,
 bound, name; written after the prove finishes) and a VCD per cex or cover.
 While a job runs, the IPF055 lines of jg.out name each cex as it is found.
 flow/vcdq.py <vcd> '<regex>' prints the value changes of matching signals.
+
+Instruction-bus errors (§4.4): set E2E_IERR=1 in the environment when
+running mkrun.sh. go.sh then exports it, and every flow template switches
+to the spec in $T/upstream_spec/out_ierr (built by
+$T/upstream_spec/build_spec_ierr.sh) and adds +define+E2E_IERR. Without it
+the default spec (out) and Env_NoInstrErr are used. check_pyslang.py takes
+-DE2E_IERR for the same switch.
+
+Data-bus errors and revocation (§4.4): E2E_DERR=1 switches to the spec in
+$T/upstream_spec/out_derr (built by $T/upstream_spec/build_spec_derr.sh, a
+superset of out_ierr, so it also adds +define+E2E_IERR) and adds
++define+E2E_DERR, replacing Env_NoDataErr. E2E_REVOKE=1 adds
++define+E2E_REVOKE (any spec build), replacing Env_NoRevoke. Both are
+exported by go.sh and may be combined; check_pyslang.py takes -DE2E_DERR /
+-DE2E_REVOKE. Deep hunts (§5.2 batch 4) are ad-hoc templates in
+$T/kudu_e2e/mut4_20261130_093636/run{D3,D4,R2}/run.tcl: cover the
+activation or hazard property, then
+`prove -property <props> -from <cover>` on the mutant and on the
+unmutated RTL.
+
+Bus timing (§4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
+E2E_DRSP_MAX, if set when mkrun.sh runs, are exported by go.sh and passed
+as +define+NAME=value by every flow template; check_pyslang.py takes
+-DE2E_IRSP_MAX=2 etc. and checks the fv2 tree it lives in.
 
 ### 8.3 Stage 1 (bounded, from reset)
 

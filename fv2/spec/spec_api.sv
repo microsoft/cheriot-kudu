@@ -106,6 +106,23 @@ module kudu_spec_api (
   output logic [31:0]   mem_sc_addr_o,
   input  logic          mem_sc_ok_i,
 
+  // Instruction-bus access faults (kudu-fv fetch_bus_err, E2E_IERR builds
+  // only): the bus error of the parcel at PC (lo) and at PC + 2 (hi). altFetch
+  // always queries PC first and PC + 2 second, so invoke slot 0 is lo and
+  // slot 1 is hi.
+  input  logic          fetch_err_lo_i,
+  input  logic          fetch_err_hi_i,
+
+  // Data-bus access faults (kudu-fv data_rd_err/data_wr_err, E2E_DERR builds
+  // only): the bus error of each word access, invoke slot 0 = first word,
+  // slot 1 = second word (call order; an AMO reads with rd slot 0 and writes
+  // with wr slot 0). *_err_o: the word was accessed and faulted (0 without
+  // E2E_DERR).
+  input  logic [1:0]    data_rd_err_i,
+  input  logic [1:0]    data_wr_err_i,
+  output logic [1:0]    data_rd_err_o,
+  output logic [1:0]    data_wr_err_o,
+
   output logic          mem_write_o,
   output logic          mem_write_snd_gran_o,
   output logic [31:0]   mem_write_fst_addr_o,
@@ -165,6 +182,32 @@ logic [31:0] match_reservation_sail_invoke_arg_0[0:0];
 assign mem_sc_o      = match_reservation_sail_invoke[0];
 assign mem_sc_addr_o = match_reservation_sail_invoke_arg_0[0];
 assign match_reservation_sail_invoke_ret[0] = mem_sc_ok_i;
+
+`ifdef E2E_IERR
+bit          fetch_bus_err_sail_invoke[1:0];
+bit          fetch_bus_err_sail_invoke_ret[1:0];
+logic [31:0] fetch_bus_err_sail_invoke_arg_0[1:0];
+assign fetch_bus_err_sail_invoke_ret[0] = fetch_err_lo_i;
+assign fetch_bus_err_sail_invoke_ret[1] = fetch_err_hi_i;
+`endif
+
+`ifdef E2E_DERR
+bit          data_rd_err_sail_invoke[1:0];
+bit          data_rd_err_sail_invoke_ret[1:0];
+logic [31:0] data_rd_err_sail_invoke_arg_0[1:0];
+bit          data_wr_err_sail_invoke[1:0];
+bit          data_wr_err_sail_invoke_ret[1:0];
+logic [31:0] data_wr_err_sail_invoke_arg_0[1:0];
+for (genvar k = 0; k < 2; k++) begin : g_derr
+  assign data_rd_err_sail_invoke_ret[k] = data_rd_err_i[k];
+  assign data_wr_err_sail_invoke_ret[k] = data_wr_err_i[k];
+  assign data_rd_err_o[k] = data_rd_err_sail_invoke[k] && data_rd_err_i[k];
+  assign data_wr_err_o[k] = data_wr_err_sail_invoke[k] && data_wr_err_i[k];
+end
+`else
+assign data_rd_err_o = '0;
+assign data_wr_err_o = '0;
+`endif
 
 bit __WriteRAM_Meta_sail_invoke[0:0];
 bit __WriteRAM_Meta_sail_invoke_arg_2[0:0];
@@ -420,6 +463,19 @@ sail_ibexspec spec_i (
     .match_reservation_sail_invoke,
     .match_reservation_sail_invoke_ret,
     .match_reservation_sail_invoke_arg_0,
+`ifdef E2E_IERR
+    .fetch_bus_err_sail_invoke,
+    .fetch_bus_err_sail_invoke_ret,
+    .fetch_bus_err_sail_invoke_arg_0,
+`endif
+`ifdef E2E_DERR
+    .data_rd_err_sail_invoke,
+    .data_rd_err_sail_invoke_ret,
+    .data_rd_err_sail_invoke_arg_0,
+    .data_wr_err_sail_invoke,
+    .data_wr_err_sail_invoke_ret,
+    .data_wr_err_sail_invoke_arg_0,
+`endif
 
     .__ReadRAM_Meta_sail_invoke,
     .__ReadRAM_Meta_sail_invoke_ret,

@@ -142,21 +142,16 @@ function automatic logic xepc_eq(t_Capability dut, t_Capability spec);
   return cap_eq(dut, spec);
 endfunction
 
-// 'At least as strict': the DUT may clear a tag the spec would keep. The
-// relaxation is only for load-time revocation; the default environment ties
-// revocation off (Env_NoRevoke), so the comparison is exact unless
-// E2E_REVOKE is defined.
+// Capability comparison of spec and DUT values. Load-time revocation is
+// modelled on both sides when E2E_REVOKE is defined (one symbolic revoked
+// granule, spec_instance.sv f_rvk / top.sv Env_Tsmap) and tied off otherwise
+// (Env_NoRevoke), so the comparison is exact; the DUT's late tag clearing is
+// handled where it shows (checks.sv Cmt_Wr revoke(), rc_op).
 function automatic logic alas(t_Capability spec, t_Capability dut);
-`ifdef E2E_REVOKE
-  if (!dut.tag) spec.tag = 1'b0;
-`endif
   return cap_eq(spec, dut);
 endfunction
 
 function automatic logic alas_noaddr(t_Capability spec, t_Capability dut);
-`ifdef E2E_REVOKE
-  if (!dut.tag) spec.tag = 1'b0;
-`endif
   return cap_eq_noaddr(spec, dut);
 endfunction
 

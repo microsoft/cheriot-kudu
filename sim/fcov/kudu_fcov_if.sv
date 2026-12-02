@@ -958,6 +958,13 @@ module kudu_sva_if
   // Assertions
   // ===========================================================================
 
+  // Prohibited configuration: the ALT table assumes 8-byte-aligned fetch words
+  // (rtl/fetch_fifo64.sv alt_nxt_addr_d), so ALT recovery under UnalignedFetch
+  // resumes 4 bytes off. Rejected at elaboration.
+  if (UnalignedFetch && AltEnable) begin : gen_prohibited_cfg
+    $fatal(1, "SVA_IF: UnalignedFetch=1 with AltEnable=1 is a prohibited configuration");
+  end
+
   // --- Instruction bus protocol (prefetch_buffer64.sv valid_req_d / stored_addr_q)
   // rtl/prefetch_buffer64.sv:184-187,327: a request is held until granted
   AssertReqHeldUntilGnt: assert property (@(posedge clk_i) disable iff (!rst_ni)

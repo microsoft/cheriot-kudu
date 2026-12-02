@@ -5,10 +5,14 @@ sys.path.insert(0, "/home/scratch/fortress/kunyanliu/pylib_pyslang")
 import pyslang
 from pyslang import driver as sd
 
-SUPER = "/home/kunyanliu/riscdev/super"
+SUPER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 T = "/home/scratch/fortress/kunyanliu/e2e_tools"
 RTL = SUPER + "/rtl"
-FV2 = SUPER + "/fv2"
+FV2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# -DE2E_IERR (instruction-bus errors) needs the spec with fetch_bus_err.
+# -DE2E_DERR (data-bus errors) needs the spec with data_rd_err/data_wr_err.
+SPEC = T + "/upstream_spec/" + ("out_derr" if "-DE2E_DERR" in sys.argv[1:] else
+                                "out_ierr" if "-DE2E_IERR" in sys.argv[1:] else "out")
 
 rtl_files = """cheri_pkg csr_pkg super_pkg kudu_cfg_pkg dual_fifo stage_fifo wt_fifo
 waw_tracking_fifo regfile ir_decoder ir_stage issuer fetch_fifo64 prefetch_buffer64
@@ -18,15 +22,15 @@ committer branch_unit branch_predict ibex_counter ibex_csr cs_registers cmplx_un
 kudu_top""".split()
 
 files = [f"{RTL}/{f}.sv" for f in rtl_files] + [
-    f"{T}/upstream_spec/out/ibexspec.sv",
+    f"{SPEC}/ibexspec.sv",
     f"{FV2}/spec/stub.sv",
-    f"{T}/upstream_spec/out/extracted.sv",
+    f"{SPEC}/extracted.sv",
     f"{FV2}/spec/ext_bounds.sv",
     f"{FV2}/spec/cheri.sv",
     f"{FV2}/spec/spec_api.sv",
     f"{FV2}/check/top.sv",
 ]
-incs = [RTL, f"{T}/src/sail/lib/sv", f"{T}/upstream_spec/out", f"{FV2}/spec", f"{FV2}/check"]
+incs = [RTL, f"{T}/src/sail/lib/sv", SPEC, f"{FV2}/spec", f"{FV2}/check"]
 
 args = ["slang", "--single-unit", "-DSYNTHESIS=1", "-DCHERIoT=1", "-DKUDU_FORMAL_RTL=1",
         "--top", "kudu_e2e_top", "--error-limit=1000", "--allow-hierarchical-const", "--allow-genblk-reference",

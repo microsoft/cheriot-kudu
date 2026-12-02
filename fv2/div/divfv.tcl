@@ -10,7 +10,7 @@
 # Results go to $DIVOUT/res.txt. Run from fv2/:
 #   DIVOUT=<scratch dir> submit -i -q interactive jg -batch -fpv div/divfv.tcl -proj <scratch dir>/jg
 
-set fv2Root [expr {[info exists ::env(FV2ROOT)] ? $::env(FV2ROOT) : "/home/kunyanliu/riscdev/super/fv2"}]
+set fv2Root [expr {[info exists ::env(FV2ROOT)] ? $::env(FV2ROOT) : [file dirname [file dirname [file normalize [info script]]]]}]
 set rtlRoot [file normalize $fv2Root/../rtl]
 # MDFILE overrides the divider RTL (mutation runs on a scratch copy).
 set mdFile [expr {[info exists ::env(MDFILE)] ? $::env(MDFILE) : "$rtlRoot/multdiv32.sv"}]

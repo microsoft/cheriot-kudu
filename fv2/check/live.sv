@@ -216,6 +216,72 @@ Live_R_FinalTl:  assert property (lv_w_final && (lv_sbd_n == 4'd0) |->
 logic lv_w_iss, lv_iss_done;
 assign lv_w_iss    = `KISS.ctrl_fsm_cs[super_pkg::CSM_DECODE] && `KDUT.ir_valid[0];
 assign lv_iss_done = s0_step || s1_step || `KISS.handle_special || `KDUT.cmt_err;
+// With an empty scoreboard nothing can block ir0 for long: no GPR write
+// reservation survives its writer (R_IssWr; trap-shadow / error entries end
+// in cmt_flush, which clears them), a load-filter reservation lives only
+// until its CLC's revocation check (R_IssTr, D_TrvkO), and every EX pipeline
+// and the scoreboard accept (R_IssRdy).
+`define LV_TRVK `KDUT.ls_pipeline_i.gen_trvk.cheri_trvk_stage_i
+logic [SbdDepth-1:0] lv_sherr;
+logic [31:1]         lv_wrsv_ok;
+logic [15:1]         lv_trsv_ok;
+logic                lv_flushing;
+// A trapping entry leaves the scoreboard with cmt_err; the reservations are
+// cleared only by the following cmt_flush (CMT_FLUSH state).
+assign lv_flushing = `KDUT.cmt_err || `LV_HD.cmt_err_q || `KISS.ctrl_fsm_cs[super_pkg::CSM_CMT_FLUSH];
+for (genvar e = 0; e < SbdDepth; e++) begin : g_lv_sherr
+  assign lv_sherr[e] = inv_occ[e] && (fol_shadow[e] || fol_err[e]);
+end
+// A load-filter reservation of x_i is held by a capability load writing x_i
+// (CLC, is_cap && rf_we) somewhere on the LS path: in the follower LSQ (which
+// covers lsu_if), in the LSU, or in a live wb_fifo slot. Its commit starts the
+// revocation lookup (clc_valid), which clears the reservation from stage 2.
+// Plain loads to x_i may issue meanwhile (only rs_cheri instructions check
+// the reservation), so an LS writer alone is not enough.
+logic [15:1] lv_clcw;
+for (genvar i = 1; i < 16; i++) begin : g_lv_clcw
+  logic [3:0] q, w;
+  for (genvar j = 0; j < 4; j++) begin : g_j
+    super_pkg::pl_out_t ent;
+    assign ent  = super_pkg::pl_out_t'(`KDUT.ls_pipeline_i.wb_fifo_i.fifo_mem[j]);
+    assign w[j] = (3'(2'(2'(j) - `KDUT.ls_pipeline_i.wb_fifo_i.rd_ptr_q[1:0])) < inv_wb_cnt) &&
+                  ent.is_cap && ent.we && (ent.waddr == 5'(i));
+    assign q[j] = (3'(2'(2'(j) - lsq_rp_q)) < lsq_cnt_q) && lsq_mem[j].kreq.is_cap &&
+                  lsq_mem[j].kreq.rf_we && (lsq_mem[j].kreq.rd == 5'(i));
+  end
+  assign lv_clcw[i] = (|q) || (|w) ||
+    (`LV_LSU.outstanding_resp_q && `LV_LSU.lsu_req_info_q.is_cap &&
+     `LV_LSU.lsu_req_info_q.rf_we && (`LV_LSU.lsu_req_info_q.rd == 5'(i)));
+end
+// The reservation is cleared by the commit of a writer whose pipeline still
+// holds its WAW token (cmt_regwr needs output.wrsv): ALU and mult WB
+// wb_fwd_valid_q, mult EX2 ex2_fwd_ok, LS waw_fifo bit 5. So a reserved
+// register needs a youngest pending writer that holds it.
+logic [SbdDepth-1:0] lv_tok;
+for (genvar e = 0; e < SbdDepth; e++) begin : g_lv_tok
+  logic [2:0] ws;
+  assign ws = 3'(`KDUT.ls_pipeline_i.waw_fifo_i.rd_ptr_q[2:0] + inv_ls_rank[e]);
+  assign lv_tok[e] =
+    (fol_pl[e][1] && `KDUT.alu_pipeline0_i.wb_fwd_valid_q) ||
+    (fol_pl[e][2] && `KDUT.alu_pipeline1_i.wb_fwd_valid_q) ||
+    (fol_pl[e][3] && (4'(inv_ls_rank[e]) < inv_waw_cnt) &&
+     `KDUT.ls_pipeline_i.waw_fifo_i.fifo_mem[ws][5]) ||
+    (fol_pl[e][4] && ((inv_mul_old[e] && `LV_MP.wb_valid) ? `LV_MP.wb_fwd_valid_q
+                                                           : `LV_MP.ex2_fwd_ok));
+end
+for (genvar i = 1; i < 32; i++) begin : g_lv_wrsv
+  assign lv_wrsv_ok[i] = !`KISS.reg_wrsv_q[i] || (|(inv_yw[i] & lv_tok)) || (|lv_sherr) || lv_flushing;
+end
+for (genvar i = 1; i < 16; i++) begin : g_lv_trsv
+  assign lv_trsv_ok[i] = !`KISS.reg_cheri_trsv_q[i] || (|lv_sherr) || lv_clcw[i] || lv_flushing ||
+                         (|({`LV_TRVK.clc_valid_q[2] && (`LV_TRVK.trsv_addr_q[2] == 5'(i)),
+                             `LV_TRVK.clc_valid_q[1] && (`LV_TRVK.trsv_addr_q[1] == 5'(i)),
+                             `LV_TRVK.clc_valid_q[0] && (`LV_TRVK.trsv_addr_q[0] == 5'(i))}));
+end
+Live_R_IssWr:    assert property (&lv_wrsv_ok);
+Live_R_IssTr:    assert property (&lv_trsv_ok);
+Live_R_IssRdy:   assert property ((lv_sbd_n == 4'd0) |-> `KDUT.alupl0_rdy && `KDUT.alupl1_rdy &&
+                                  `KDUT.lspl_rdy && `KDUT.multpl_rdy && `KDUT.sbdfifo_wr_rdy[0]);
 `LV_DWELL(D_IssueE, lv_w_iss && (lv_sbd_n == 4'd0), lv_iss_done, 16)
 Live_R_IssRk:    assert property (lv_w_iss && (lv_sbd_n != 4'd0) |->
                                   (11'(lv_cnt_D_Issue) <= 11'(lv_cnt_D_SbdHd) + 11'd96 * 11'(4'd8 - lv_sbd_n)));
@@ -247,17 +313,33 @@ logic        lv_ph_chg;
 logic [4:0]  lv_sk_p;
 logic [5:0]  lv_sk_pe;
 logic [9:0]  lv_sk_cur;
+// Since the last step: a commit flush (fl) / a step-less ISSUE_SPECIAL,
+// i.e. a NULL special case (nl), has happened. Each happens at most once
+// (R_StepFl / R_StepNl), which makes the phase walk acyclic.
+logic        lv_sk_fl, lv_sk_nl, lv_sk_fl_e, lv_sk_nl_e;
+logic [4:0]  lv_sk_t;
+assign lv_sk_fl_e = lv_sk_fl || `KISS.ctrl_fsm_cs[super_pkg::CSM_CMT_FLUSH];
+assign lv_sk_nl_e = lv_sk_nl || (`KISS.ctrl_fsm_cs[super_pkg::CSM_ISSUE_SPECIAL] && !s0_step);
 assign lv_ph     = {`KISS.ctrl_fsm_cs, `KISS.ctrl_fsm_cs[super_pkg::CSM_DECODE] && `KDUT.ir_valid[0]};
 assign lv_ph_chg = (lv_ph != lv_ph_q);
 assign lv_sk_pe  = 6'(lv_sk_p) + 6'(lv_ph_chg);
 always_ff @(posedge clk_i or negedge rst_ni) begin
   if (!rst_ni) begin
-    lv_ph_q <= '0;
-    lv_sk_p <= '0;
+    lv_ph_q  <= '0;
+    lv_sk_p  <= '0;
+    lv_sk_fl <= 1'b0;
+    lv_sk_nl <= 1'b0;
   end else begin
     lv_ph_q <= lv_ph;
-    if (s0_step || s1_step || lv_idle)    lv_sk_p <= '0;
-    else if (lv_ph_chg && !(&lv_sk_p))    lv_sk_p <= lv_sk_p + 5'd1;
+    if (s0_step || s1_step || lv_idle) begin
+      lv_sk_p  <= '0;
+      lv_sk_fl <= 1'b0;
+      lv_sk_nl <= 1'b0;
+    end else begin
+      if (lv_ph_chg && !(&lv_sk_p)) lv_sk_p <= lv_sk_p + 5'd1;
+      if (lv_sk_fl_e)               lv_sk_fl <= 1'b1;
+      if (lv_sk_nl_e)               lv_sk_nl <= 1'b1;
+    end
   end
 end
 always_comb begin
@@ -273,6 +355,53 @@ always_comb begin
   else if (`KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_FINAL])  lv_sk_cur = lv_cnt_D_Final;
   else if (`KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX])  lv_sk_cur = 10'(lv_cnt_D_WCmplx);
 end
+// Longest step-less phase walk to each phase (f / i: DECODE without / with
+// ir0): [RESET 1, BOOT_SET 2 |] {ISSUE_SPECIAL(step) -> SLEEP 1 |
+// WAIT_CMPLX 1 -> WAIT_FINAL 2} -> f 3 -> i 4 -> WAIT_CMT0 5 ->
+// ISSUE_SPECIAL 6; fl: CMT_FLUSH 6 -> WAIT_TRVK 7 -> f 8 -> i 9 ->
+// WAIT_CMT0 10 -> ISSUE_SPECIAL 11; nl: WAIT_FINAL 12 -> f 13 -> i 14 ->
+// WAIT_CMT0 15 -> ISSUE_SPECIAL 16 (a step).
+`define LV_CS(S) `KISS.ctrl_fsm_cs[super_pkg::CSM_``S]
+always_comb begin
+  lv_sk_t = 5'd16;
+  if (lv_sk_nl_e) begin
+    if      (`LV_CS(WAIT_FINAL))                    lv_sk_t = 5'd12;
+    else if (`LV_CS(DECODE) && !`KDUT.ir_valid[0])  lv_sk_t = 5'd13;
+    else if (`LV_CS(DECODE))                        lv_sk_t = 5'd14;
+    else if (`LV_CS(WAIT_CMT0))                     lv_sk_t = 5'd15;
+  end else if (lv_sk_fl_e) begin
+    if      (`LV_CS(CMT_FLUSH))                     lv_sk_t = 5'd6;
+    else if (`LV_CS(WAIT_TRVK))                     lv_sk_t = 5'd7;
+    else if (`LV_CS(DECODE) && !`KDUT.ir_valid[0])  lv_sk_t = 5'd8;
+    else if (`LV_CS(DECODE))                        lv_sk_t = 5'd9;
+    else if (`LV_CS(WAIT_CMT0))                     lv_sk_t = 5'd10;
+    else if (`LV_CS(ISSUE_SPECIAL))                 lv_sk_t = 5'd11;
+  end else begin
+    if      (`LV_CS(RESET) || `LV_CS(SLEEP) || `LV_CS(WAIT_CMPLX)) lv_sk_t = 5'd1;
+    else if (`LV_CS(BOOT_SET) || `LV_CS(WAIT_FINAL))               lv_sk_t = 5'd2;
+    else if (`LV_CS(DECODE) && !`KDUT.ir_valid[0])  lv_sk_t = 5'd3;
+    else if (`LV_CS(DECODE))                        lv_sk_t = 5'd4;
+    else if (`LV_CS(WAIT_CMT0))                     lv_sk_t = 5'd5;
+    else if (`LV_CS(ISSUE_SPECIAL))                 lv_sk_t = 5'd6;
+  end
+end
+// After a flush nothing is issued until the next step, so the scoreboard
+// stays empty: no second commit error.
+Live_R_StepFl:   assert property (lv_sk_fl && !`LV_CS(CMT_FLUSH) |->
+                                  (lv_sbd_n == 4'd0) && !`KDUT.cmt_err &&
+                                  (`LV_CS(WAIT_TRVK) || `LV_CS(DECODE) || `LV_CS(WAIT_CMT0) ||
+                                   `LV_CS(ISSUE_SPECIAL) || `LV_CS(WAIT_FINAL)));
+// A NULL special case needs a handle_* to drop while WAIT_CMT0 drains (a
+// committed CSR write). After it the scoreboard is empty and nothing
+// commits, so a later WAIT_CMT0 keeps its handle_special and the next
+// ISSUE_SPECIAL is a step.
+Live_R_StepNl:   assert property (lv_sk_nl |->
+                                  (lv_sbd_n == 4'd0) && !`KDUT.cmt_err && !`KDUT.trvk_outstanding &&
+                                  (`LV_CS(WAIT_FINAL) || `LV_CS(DECODE) || `LV_CS(WAIT_CMT0) ||
+                                   `LV_CS(ISSUE_SPECIAL)) &&
+                                  (!`LV_CS(WAIT_CMT0) || `KISS.handle_special) &&
+                                  (!`LV_CS(ISSUE_SPECIAL) || s0_step));
+Live_R_StepPh:   assert property (lv_sk_pe <= 6'(lv_sk_t));
 Live_R_StepP:    assert property (lv_sk_pe <= 6'd16);
 Live_R_StepRk:   assert property (!lv_idle |->
                                   (17'(lv_cnt_StepK) <= 17'(lv_sk_cur) + 17'd801 * 17'(lv_sk_pe)));
@@ -312,3 +441,5 @@ Live_EvIrq:      assert property (`KISS.handle_irq |-> s_eventually (s0_irq || !
 `undef LV_CPX
 `undef LV_HD
 `undef LV_MP
+`undef LV_TRVK
+`undef LV_CS

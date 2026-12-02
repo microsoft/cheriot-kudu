@@ -33,6 +33,7 @@ localparam int LsqDepth = 4;
 logic        fol_valid  [SbdDepth];
 logic        fol_shadow [SbdDepth];
 logic        fol_err    [SbdDepth];
+logic        fol_rvk    [SbdDepth];  // E2E_REVOKE: a CLC whose loaded tag the spec revoked
 logic [4:0]  fol_pl     [SbdDepth];
 logic [31:0] fol_pc     [SbdDepth];
 logic        fol_wx_en  [SbdDepth];
@@ -52,6 +53,7 @@ assign amo_sbd_rd = `KDUT.cmplx_sbd_wr && (`KCPX.cmplx_fsm_cs == 2'h0);
 
 // Spec results of the latest AMO step, for its write entry.
 logic        amo_rec_v_q, amo_rec_shadow_q, amo_rec_wx_en_q;
+logic        amo_rec_werr_q;  // E2E_DERR: the AMO's write gets a bus error
 logic [31:0] amo_rec_pc_q;
 logic [4:0]  amo_rec_wx_addr_q;
 t_Capability amo_rec_wx_q;
@@ -61,13 +63,17 @@ always_ff @(posedge clk_i or negedge rst_ni) begin
     amo_rec_v_q       <= 1'b0;
     amo_rec_shadow_q  <= 1'b0;
     amo_rec_wx_en_q   <= 1'b0;
+    amo_rec_werr_q    <= 1'b0;
     amo_rec_pc_q      <= '0;
     amo_rec_wx_addr_q <= '0;
     amo_rec_wx_q      <= nullCap();
   end else if (`KDUT.cmt_flush) begin
     amo_rec_v_q <= 1'b0;
   end else if (s0_cmplx) begin
-    amo_rec_v_q       <= !s0_trap;
+    // Kudu makes the write request unless the step traps before it (a
+    // write bus error traps after it)
+    amo_rec_v_q       <= !s0_trap || (|s0_wr_err);
+    amo_rec_werr_q    <= |s0_wr_err;
     amo_rec_shadow_q  <= s0_shadow;
     amo_rec_wx_en_q   <= s0_wx_en;
     amo_rec_pc_q      <= s0_pc;
@@ -78,6 +84,7 @@ end
 
 logic        sw_shadow [2];
 logic        sw_err    [2];
+logic        sw_rvk    [2];
 logic [4:0]  sw_pl     [2];
 logic [31:0] sw_pc     [2];
 logic        sw_wx_en  [2];
@@ -89,7 +96,8 @@ for (genvar k = 0; k < 2; k++) begin : g_sbd_src
     if ((k == 0) && `KDUT.cmplx_sbd_wr) begin
       sw_pl[k]      = 5'h1 << 3;
       sw_shadow[k]  = amo_sbd_rd ? s0_shadow : amo_rec_shadow_q;
-      sw_err[k]     = amo_sbd_rd ? s0_trap   : 1'b0;
+      sw_err[k]     = amo_sbd_rd ? (s0_trap && !(|s0_wr_err)) : amo_rec_werr_q;
+      sw_rvk[k]     = 1'b0;
       sw_pc[k]      = amo_sbd_rd ? s0_pc     : amo_rec_pc_q;
       sw_wx_en[k]   = amo_sbd_rd ? 1'b0      : amo_rec_wx_en_q;
       sw_wx_addr[k] = amo_rec_wx_addr_q;
@@ -98,6 +106,7 @@ for (genvar k = 0; k < 2; k++) begin : g_sbd_src
       sw_pl[k]      = `KISS.ir1_pl_sel;
       sw_shadow[k]  = s1_shadow;
       sw_err[k]     = s1_trap;
+      sw_rvk[k]     = s1_rvk_en && s1_rvk;
       sw_pc[k]      = s1_pc;
       sw_wx_en[k]   = s1_wx_en;
       sw_wx_addr[k] = s1_wx_addr;
@@ -106,6 +115,7 @@ for (genvar k = 0; k < 2; k++) begin : g_sbd_src
       sw_pl[k]      = `KISS.ir0_pl_sel;
       sw_shadow[k]  = s0_shadow;
       sw_err[k]     = s0_trap;
+      sw_rvk[k]     = s0_rvk_en && s0_rvk;
       sw_pc[k]      = s0_pc;
       sw_wx_en[k]   = s0_wx_en;
       sw_wx_addr[k] = s0_wx_addr;
@@ -120,6 +130,7 @@ always_ff @(posedge clk_i or negedge rst_ni) begin
       fol_valid[e]   <= 1'b0;
       fol_shadow[e]  <= 1'b0;
       fol_err[e]     <= 1'b0;
+      fol_rvk[e]     <= 1'b0;
       fol_pl[e]      <= '0;
       fol_pc[e]      <= '0;
       fol_wx_en[e]   <= 1'b0;
@@ -137,6 +148,7 @@ always_ff @(posedge clk_i or negedge rst_ni) begin
         fol_valid  [`KSBD.wr_mem_addr[k]] <= 1'b1;
         fol_shadow [`KSBD.wr_mem_addr[k]] <= sw_shadow[k];
         fol_err    [`KSBD.wr_mem_addr[k]] <= sw_err[k];
+        fol_rvk    [`KSBD.wr_mem_addr[k]] <= sw_rvk[k];
         fol_pl     [`KSBD.wr_mem_addr[k]] <= sw_pl[k];
         fol_pc     [`KSBD.wr_mem_addr[k]] <= sw_pc[k];
         fol_wx_en  [`KSBD.wr_mem_addr[k]] <= sw_wx_en[k];
@@ -152,6 +164,7 @@ logic [2:0]  cmt_idx      [2];
 logic        cmt_fvalid   [2];
 logic        cmt_fshadow  [2];
 logic        cmt_ferr     [2];
+logic        cmt_frvk     [2];
 logic [4:0]  cmt_fpl      [2];
 logic [31:0] cmt_fpc      [2];
 logic        cmt_fwx_en   [2];
@@ -163,6 +176,7 @@ for (genvar k = 0; k < 2; k++) begin : g_cmt_port
   assign cmt_fvalid[k]   = fol_valid  [cmt_idx[k]];
   assign cmt_fshadow[k]  = fol_shadow [cmt_idx[k]];
   assign cmt_ferr[k]     = fol_err    [cmt_idx[k]];
+  assign cmt_frvk[k]     = fol_rvk    [cmt_idx[k]];
   assign cmt_fpl[k]      = fol_pl     [cmt_idx[k]];
   assign cmt_fpc[k]      = fol_pc     [cmt_idx[k]];
   assign cmt_fwx_en[k]   = fol_wx_en  [cmt_idx[k]];
@@ -216,6 +230,11 @@ typedef struct {
   logic          sc_ok;
   logic [31:0]   sc_addr;
   logic [3:0]    amo_flag;
+  // E2E_DERR: the words the spec accessed that got a bus error ([0] first,
+  // [1] second); 0 otherwise. An entry with an error traps (trap = 1) yet
+  // makes its bus requests (f_berr).
+  logic [1:0]    rd_err;
+  logic [1:0]    wr_err;
   // spec CSR post-state (checked for CSR instructions)
   t_Privilege    priv;
   kudu_mstatus_t mstatus;
@@ -235,6 +254,11 @@ typedef struct {
 } lsq_ent_t;
 
 lsq_ent_t s0_lent, s1_lent, lsq_push_ent, lsq_null;
+
+// The entry traps because of a data-bus error (E2E_DERR).
+function automatic logic f_berr(lsq_ent_t e);
+  return (|e.rd_err) || (|e.wr_err);
+endfunction
 
 // amo_flag of the (first) request: {amo1, amo0, sc, lr}.
 function automatic logic [3:0] f_amo_flag(logic [31:0] insn);
@@ -287,6 +311,8 @@ endfunction
     s``N``_lent.sc_ok       = spec``N``_sc_ok_i; \
     s``N``_lent.sc_addr     = s``N``_mem_sc_addr; \
     s``N``_lent.amo_flag    = f_amo_flag(s``N``_dec.insn); \
+    s``N``_lent.rd_err      = s``N``_rd_err; \
+    s``N``_lent.wr_err      = s``N``_wr_err; \
     s``N``_lent.priv        = s``N``_post_priv; \
     s``N``_lent.mstatus     = s``N``_post_mstatus; \
     s``N``_lent.mie         = s``N``_post_mie; \
@@ -324,6 +350,9 @@ always_comb begin
   amo_rd_ent.wr       = 1'b0;
   amo_rd_ent.wr_snd   = 1'b0;
   amo_rd_ent.wr_cap   = 1'b0;
+  // a write bus error traps the write request, not the read
+  amo_rd_ent.wr_err   = 2'b00;
+  amo_rd_ent.trap     = s0_lent.trap && !(|s0_lent.wr_err);
   // the step's mshwm update belongs to the write (group M chains the
   // entries' pre_mshwm -> mshwm in program order)
   amo_rd_ent.mshwm    = s0_lent.pre_mshwm;
@@ -339,6 +368,7 @@ always_ff @(posedge clk_i or negedge rst_ni) begin
     amo_wr_ent_q.rd       <= 1'b0;
     amo_wr_ent_q.rd_snd   <= 1'b0;
     amo_wr_ent_q.rd_cap   <= 1'b0;
+    amo_wr_ent_q.rd_err   <= 2'b00;
     amo_wr_ent_q.amo_flag <= 4'b1000;
   end
 end
@@ -411,8 +441,8 @@ always_ff @(posedge clk_i or negedge rst_ni) begin
   end
 end
 
-// Entry/index of the bus request granted in the previous cycle; its response
-// arrives now (Env_DataRsp).
+// Entry/index of the most recently granted data request; its response
+// is the one outstanding (Bus_DataOne), answered by any data_rvalid_i now.
 lsq_ent_t lsq_rsp_ent_q;
 logic     lsq_rsp_idx_q;
 
