@@ -21,7 +21,7 @@ Use of Microsoft trademarks or logos in modified versions of this project must n
 Any use of third-party trademarks or logos are subject to those third-party's policies.
 
 ## Introduction
-cheriot-kudu is 32-bit RISC-V microcontroller currently under development at Microsoft. Feature highlights include
+cheriot-kudu is 32-bit RISC-V microcontroller developed at Microsoft. Feature highlights include
  - Configurable 4, 5 or 6 stage pipeline
  - in-order, dual-issue
  - RV32IMAC support
@@ -30,13 +30,13 @@ cheriot-kudu is 32-bit RISC-V microcontroller currently under development at Mic
  - Coremark benchmark score: 5.25/MHz
  - RV32 mode and CHERIoT mode (selectable at runtime).
 
-See the following block diagram for an overview of cheriot-kudu hardwared design.
-<br><br>
+For more details on kudu design, see the [kudu design document](https://microsoft.github.io/cheriot-kudu/).
+
+For simulation, see the instructions in [sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim) directory.
+
+For FPGA emulation, see [cheriot-safe](https://github.com/microsoft/cheriot-safe).
 
 ![image](doc/Kudu_block_diagram.svg)
 <br>
-## Simulation and emulation
-For runing simulation, see the instructions in [sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim) directory.
 
-[cheriot-safe](https://github.com/microsoft/cheriot-safe) provides an open-source FPGA platform for emulation and prototyping.
 
