@@ -1,0 +1,272 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1056" viewBox="0 0 1720 1056" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="a" markerWidth="8" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 z" fill="#000"/></marker>
+<marker id="ar" markerWidth="8" markerHeight="7" refX="7" refY="3.5" orient="auto"><path d="M0,0 L8,3.5 L0,7 z" fill="#c00000"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="860.0" y="30" font-size="21" text-anchor="middle" fill="#000" font-weight="bold">Kudu front-end timing budget per clock cycle: CFG1 vs CFG2 vs CFG3</text>
+<text x="860.0" y="52" font-size="13" text-anchor="middle" fill="#333">Each column = one clock cycle; navy bars = pipeline flops (stage boundaries); dashed grey = synchronous I-memory read. Blocks show what logic shares a cycle (relative widths are qualitative, not synthesis data).</text>
+<rect x="8" y="70" width="1704" height="252" rx="10" fill="none" stroke="#aaa"/>
+<text x="20" y="100" font-size="20" text-anchor="start" fill="#000" font-weight="bold">CFG1</text>
+<text x="20" y="122" font-size="14" text-anchor="start" fill="#1f4e9a" font-weight="bold">5 stages (1-0-1)</text>
+<text x="20" y="144" font-size="11.5" text-anchor="start" fill="#000">IfRdataBypass=0</text>
+<text x="20" y="160" font-size="11.5" text-anchor="start" fill="#000">IrStageBypass=2'b01</text>
+<rect x="190" y="104" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="315.0" y="88" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 1</text>
+<rect x="440" y="104" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="565.0" y="88" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 2</text>
+<rect x="690" y="104" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="815.0" y="88" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 3</text>
+<rect x="940" y="104" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="1065.0" y="88" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 4</text>
+<rect x="1190" y="104" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="1315.0" y="88" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 5</text>
+<rect x="198" y="116" width="150" height="118" rx="6" fill="#e6e6e6" stroke="#333" stroke-width="1.5"/>
+<text x="273.0" y="158.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Fetch addr</text>
+<text x="273.0" y="172.0" font-size="10.5" text-anchor="middle" fill="#000">PC / redirect mux</text>
+<text x="273.0" y="186.0" font-size="10.5" text-anchor="middle" fill="#000">prefetch_buffer64</text>
+<text x="273.0" y="200.0" font-size="10.5" text-anchor="middle" fill="#000">-> instr_addr_o</text>
+<line x1="348" y1="175" x2="431" y2="175" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="435" y="104" width="10" height="158" fill="#fff" stroke="#777" stroke-width="1.5" stroke-dasharray="4,3"/>
+<rect x="394.0" y="86" width="92" height="17" rx="4" fill="#fff" stroke="#777" stroke-dasharray="3,2"/>
+<text x="440" y="99" font-size="11.5" text-anchor="middle" fill="#555" font-weight="bold">I-mem (sync)</text>
+<rect x="448" y="116" width="150" height="118" rx="6" fill="#cfcfcf" stroke="#333" stroke-width="1.5"/>
+<text x="523.0" y="172.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">I-mem access</text>
+<text x="523.0" y="186.0" font-size="10.5" text-anchor="middle" fill="#000">64-bit instr_rdata</text>
+<line x1="598" y1="175" x2="681" y2="175" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="677" y="104" width="26" height="158" fill="#cddcf3"/>
+<rect x="684" y="104" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="684,244 693,250 684,256" fill="#fff"/>
+<rect x="650.6" y="86" width="78.8" height="17" rx="4" fill="#0b2a6b"/>
+<text x="690" y="99" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">rdata reg</text>
+<rect x="698" y="116" width="52" height="118" rx="6" fill="#ffd8a8" stroke="#333" stroke-width="1.5"/>
+<text x="724.0" y="151.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Align</text>
+<text x="724.0" y="165.0" font-size="10.5" text-anchor="middle" fill="#000">fetch</text>
+<text x="724.0" y="179.0" font-size="10.5" text-anchor="middle" fill="#000">fifo64</text>
+<text x="724.0" y="193.0" font-size="10.5" text-anchor="middle" fill="#000">RVC</text>
+<text x="724.0" y="207.0" font-size="10.5" text-anchor="middle" fill="#000">split</text>
+<line x1="750" y1="142" x2="762" y2="142" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="762" y="116" width="164" height="52" rx="6" fill="#ffc2c2" stroke="#333" stroke-width="1.5"/>
+<text x="844.0" y="132.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Branch predict</text>
+<text x="844.0" y="146.0" font-size="10.5" text-anchor="middle" fill="#000">BHT 32, target compute</text>
+<text x="844.0" y="160.0" font-size="10.5" text-anchor="middle" fill="#000">RA predict, ALT alloc</text>
+<line x1="750" y1="208" x2="758" y2="208" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="758" y="182" width="32" height="52" rx="6" fill="#ffffff" stroke="#333" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="774.0" y="205.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">s0</text>
+<text x="774.0" y="219.0" font-size="10.5" text-anchor="middle" fill="#000">WT</text>
+<line x1="790" y1="208" x2="797" y2="208" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="797" y="182" width="36" height="52" rx="6" fill="#c8ecc8" stroke="#333" stroke-width="1.5"/>
+<text x="815.0" y="205.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">RVC</text>
+<text x="815.0" y="219.0" font-size="10.5" text-anchor="middle" fill="#000">exp</text>
+<line x1="833" y1="208" x2="840" y2="208" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="840" y="182" width="86" height="52" rx="6" fill="#cfe2ff" stroke="#333" stroke-width="1.5"/>
+<text x="883.0" y="198.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Decode</text>
+<text x="883.0" y="212.0" font-size="10.5" text-anchor="middle" fill="#000">CJALR/RA chk</text>
+<text x="883.0" y="226.0" font-size="10.5" text-anchor="middle" fill="#000">RF addr</text>
+<line x1="926" y1="208" x2="931" y2="208" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="927" y="104" width="26" height="158" fill="#cddcf3"/>
+<rect x="934" y="104" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="934,244 943,250 934,256" fill="#fff"/>
+<rect x="907.8" y="86" width="64.4" height="17" rx="4" fill="#0b2a6b"/>
+<text x="940" y="99" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">s1 FIFO</text>
+<path d="M844,116 C844,108 273,108 273,114" fill="none" stroke="#c00000" stroke-width="2" stroke-dasharray="6,3" marker-end="url(#ar)"/>
+<rect x="948" y="116" width="150" height="118" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1023.0" y="165.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Issue</text>
+<text x="1023.0" y="179.0" font-size="10.5" text-anchor="middle" fill="#000">issuer, operand fwd</text>
+<text x="1023.0" y="193.0" font-size="10.5" text-anchor="middle" fill="#000">-> ALU / LSU / MD</text>
+<line x1="1098" y1="175" x2="1181" y2="175" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1177" y="104" width="26" height="158" fill="#cddcf3"/>
+<rect x="1184" y="104" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="1184,244 1193,250 1184,256" fill="#fff"/>
+<rect x="1154.2" y="86" width="71.6" height="17" rx="4" fill="#0b2a6b"/>
+<text x="1190" y="99" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">issue/EX</text>
+<rect x="1198" y="116" width="150" height="118" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1273.0" y="172.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Execute / commit</text>
+<text x="1273.0" y="186.0" font-size="10.5" text-anchor="middle" fill="#000">writeback</text>
+<text x="20" y="306" font-size="13" text-anchor="start" fill="#000">Tightest: cycle 3 - rdata reg -> align -> s0 write-through -> RVC -> decode -> s1, in parallel with align -> BP -> next fetch address.</text>
+<rect x="8" y="332" width="1704" height="252" rx="10" fill="none" stroke="#aaa"/>
+<text x="20" y="362" font-size="20" text-anchor="start" fill="#000" font-weight="bold">CFG2</text>
+<text x="20" y="384" font-size="14" text-anchor="start" fill="#1f4e9a" font-weight="bold">4 stages (0-1-0)</text>
+<text x="20" y="406" font-size="11.5" text-anchor="start" fill="#000">IfRdataBypass=1</text>
+<text x="20" y="422" font-size="11.5" text-anchor="start" fill="#000">IrStageBypass=2'b10</text>
+<rect x="190" y="366" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="315.0" y="350" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 1</text>
+<rect x="440" y="366" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="565.0" y="350" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 2</text>
+<rect x="690" y="366" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="815.0" y="350" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 3</text>
+<rect x="940" y="366" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="1065.0" y="350" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 4</text>
+<rect x="198" y="378" width="150" height="118" rx="6" fill="#e6e6e6" stroke="#333" stroke-width="1.5"/>
+<text x="273.0" y="420.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Fetch addr</text>
+<text x="273.0" y="434.0" font-size="10.5" text-anchor="middle" fill="#000">PC / redirect mux</text>
+<text x="273.0" y="448.0" font-size="10.5" text-anchor="middle" fill="#000">prefetch_buffer64</text>
+<text x="273.0" y="462.0" font-size="10.5" text-anchor="middle" fill="#000">-> instr_addr_o</text>
+<line x1="348" y1="437" x2="431" y2="437" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="435" y="366" width="10" height="158" fill="#fff" stroke="#777" stroke-width="1.5" stroke-dasharray="4,3"/>
+<rect x="394.0" y="348" width="92" height="17" rx="4" fill="#fff" stroke="#777" stroke-dasharray="3,2"/>
+<text x="440" y="361" font-size="11.5" text-anchor="middle" fill="#555" font-weight="bold">I-mem (sync)</text>
+<rect x="448" y="378" width="44" height="118" rx="6" fill="#cfcfcf" stroke="#333" stroke-width="1.5"/>
+<text x="470.0" y="427.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">I-mem</text>
+<text x="470.0" y="441.0" font-size="10.5" text-anchor="middle" fill="#000">rdata</text>
+<text x="470.0" y="455.0" font-size="10.5" text-anchor="middle" fill="#000">(no reg)</text>
+<line x1="492" y1="437" x2="500" y2="437" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="500" y="378" width="44" height="118" rx="6" fill="#ffd8a8" stroke="#333" stroke-width="1.5"/>
+<text x="522.0" y="427.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Align</text>
+<text x="522.0" y="441.0" font-size="10.5" text-anchor="middle" fill="#000">fetch</text>
+<text x="522.0" y="455.0" font-size="10.5" text-anchor="middle" fill="#000">fifo64</text>
+<line x1="544" y1="404" x2="552" y2="404" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="552" y="378" width="122" height="52" rx="6" fill="#ffc2c2" stroke="#333" stroke-width="1.5"/>
+<text x="613.0" y="394.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Branch predict</text>
+<text x="613.0" y="408.0" font-size="10.5" text-anchor="middle" fill="#000">BHT 16, BTB lookup</text>
+<text x="613.0" y="422.0" font-size="10.5" text-anchor="middle" fill="#000">no RA, no ALT</text>
+<line x1="544" y1="470" x2="552" y2="470" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="552" y="444" width="70" height="52" rx="6" fill="#c8ecc8" stroke="#333" stroke-width="1.5"/>
+<text x="587.0" y="467.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">RVC exp</text>
+<text x="587.0" y="481.0" font-size="10.5" text-anchor="middle" fill="#000">(in IF)</text>
+<line x1="622" y1="470" x2="681" y2="470" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="677" y="366" width="26" height="158" fill="#cddcf3"/>
+<rect x="684" y="366" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="684,506 693,512 684,518" fill="#fff"/>
+<rect x="657.8" y="348" width="64.4" height="17" rx="4" fill="#0b2a6b"/>
+<text x="690" y="361" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">s0 FIFO</text>
+<rect x="698" y="444" width="62" height="52" rx="6" fill="#cfe2ff" stroke="#333" stroke-width="1.5"/>
+<text x="729.0" y="460.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Decode</text>
+<text x="729.0" y="474.0" font-size="10.5" text-anchor="middle" fill="#000">(s0 mem</text>
+<text x="729.0" y="488.0" font-size="10.5" text-anchor="middle" fill="#000">direct)</text>
+<line x1="760" y1="470" x2="768" y2="470" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="768" y="444" width="58" height="52" rx="6" fill="#cfe2ff" stroke="#333" stroke-width="1.5"/>
+<text x="797.0" y="460.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">RF read</text>
+<text x="797.0" y="474.0" font-size="10.5" text-anchor="middle" fill="#000">+ trvk</text>
+<text x="797.0" y="488.0" font-size="10.5" text-anchor="middle" fill="#000">tag fix</text>
+<line x1="826" y1="470" x2="834" y2="470" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="834" y="444" width="92" height="52" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="880.0" y="467.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Issue</text>
+<text x="880.0" y="481.0" font-size="10.5" text-anchor="middle" fill="#000">issuer -> EX</text>
+<text x="815" y="408" font-size="11" text-anchor="middle" fill="#b00000">no s1: decode + issue share cycle</text>
+<line x1="926" y1="470" x2="931" y2="470" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="927" y="366" width="26" height="158" fill="#cddcf3"/>
+<rect x="934" y="366" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="934,506 943,512 934,518" fill="#fff"/>
+<rect x="904.2" y="348" width="71.6" height="17" rx="4" fill="#0b2a6b"/>
+<text x="940" y="361" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">issue/EX</text>
+<path d="M613,378 C613,370 273,370 273,376" fill="none" stroke="#c00000" stroke-width="2" stroke-dasharray="6,3" marker-end="url(#ar)"/>
+<rect x="948" y="378" width="150" height="118" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1023.0" y="434.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Execute / commit</text>
+<text x="1023.0" y="448.0" font-size="10.5" text-anchor="middle" fill="#000">writeback</text>
+<text x="20" y="568" font-size="13" text-anchor="start" fill="#000">Tightest: cycle 2 - raw memory rdata -> align -> BP -> fetch address in ONE cycle (hence BTB, BHT 16, no RA/ALT); cycle 3 decode + RF + issue.</text>
+<rect x="8" y="594" width="1704" height="252" rx="10" fill="none" stroke="#aaa"/>
+<text x="20" y="624" font-size="20" text-anchor="start" fill="#000" font-weight="bold">CFG3</text>
+<text x="20" y="646" font-size="14" text-anchor="start" fill="#1f4e9a" font-weight="bold">6 stages (1-1-1)</text>
+<text x="20" y="668" font-size="11.5" text-anchor="start" fill="#000">IfRdataBypass=0</text>
+<text x="20" y="684" font-size="11.5" text-anchor="start" fill="#000">IrStageBypass=2'b00</text>
+<rect x="190" y="628" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="315.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 1</text>
+<rect x="440" y="628" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="565.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 2</text>
+<rect x="690" y="628" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="815.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 3</text>
+<rect x="940" y="628" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="1065.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 4</text>
+<rect x="1190" y="628" width="250" height="158" fill="#f2f2f2" stroke="none"/>
+<text x="1315.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 5</text>
+<rect x="1440" y="628" width="250" height="158" fill="#fbfbfb" stroke="none"/>
+<text x="1565.0" y="612" font-size="12" text-anchor="middle" fill="#555" font-weight="bold">cycle 6</text>
+<rect x="198" y="640" width="150" height="118" rx="6" fill="#e6e6e6" stroke="#333" stroke-width="1.5"/>
+<text x="273.0" y="682.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Fetch addr</text>
+<text x="273.0" y="696.0" font-size="10.5" text-anchor="middle" fill="#000">PC / redirect mux</text>
+<text x="273.0" y="710.0" font-size="10.5" text-anchor="middle" fill="#000">prefetch_buffer64</text>
+<text x="273.0" y="724.0" font-size="10.5" text-anchor="middle" fill="#000">-> instr_addr_o</text>
+<line x1="348" y1="699" x2="431" y2="699" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="435" y="628" width="10" height="158" fill="#fff" stroke="#777" stroke-width="1.5" stroke-dasharray="4,3"/>
+<rect x="394.0" y="610" width="92" height="17" rx="4" fill="#fff" stroke="#777" stroke-dasharray="3,2"/>
+<text x="440" y="623" font-size="11.5" text-anchor="middle" fill="#555" font-weight="bold">I-mem (sync)</text>
+<rect x="448" y="640" width="150" height="118" rx="6" fill="#cfcfcf" stroke="#333" stroke-width="1.5"/>
+<text x="523.0" y="696.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">I-mem access</text>
+<text x="523.0" y="710.0" font-size="10.5" text-anchor="middle" fill="#000">64-bit instr_rdata</text>
+<line x1="598" y1="699" x2="681" y2="699" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="677" y="628" width="26" height="158" fill="#cddcf3"/>
+<rect x="684" y="628" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="684,768 693,774 684,780" fill="#fff"/>
+<rect x="650.6" y="610" width="78.8" height="17" rx="4" fill="#0b2a6b"/>
+<text x="690" y="623" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">rdata reg</text>
+<rect x="698" y="640" width="52" height="118" rx="6" fill="#ffd8a8" stroke="#333" stroke-width="1.5"/>
+<text x="724.0" y="675.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Align</text>
+<text x="724.0" y="689.0" font-size="10.5" text-anchor="middle" fill="#000">fetch</text>
+<text x="724.0" y="703.0" font-size="10.5" text-anchor="middle" fill="#000">fifo64</text>
+<text x="724.0" y="717.0" font-size="10.5" text-anchor="middle" fill="#000">RVC</text>
+<text x="724.0" y="731.0" font-size="10.5" text-anchor="middle" fill="#000">split</text>
+<line x1="750" y1="666" x2="762" y2="666" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="762" y="640" width="164" height="52" rx="6" fill="#ffc2c2" stroke="#333" stroke-width="1.5"/>
+<text x="844.0" y="656.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Branch predict</text>
+<text x="844.0" y="670.0" font-size="10.5" text-anchor="middle" fill="#000">BHT 32, target compute</text>
+<text x="844.0" y="684.0" font-size="10.5" text-anchor="middle" fill="#000">RA predict, ALT alloc</text>
+<line x1="750" y1="732" x2="931" y2="732" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="838" y="724" font-size="11.5" text-anchor="middle" fill="#000">-> s0 write</text>
+<rect x="927" y="628" width="26" height="158" fill="#cddcf3"/>
+<rect x="934" y="628" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="934,768 943,774 934,780" fill="#fff"/>
+<rect x="907.8" y="610" width="64.4" height="17" rx="4" fill="#0b2a6b"/>
+<text x="940" y="623" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">s0 FIFO</text>
+<rect x="948" y="706" width="50" height="52" rx="6" fill="#c8ecc8" stroke="#333" stroke-width="1.5"/>
+<text x="973.0" y="729.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">RVC</text>
+<text x="973.0" y="743.0" font-size="10.5" text-anchor="middle" fill="#000">expand</text>
+<line x1="998" y1="732" x2="1008" y2="732" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1008" y="706" width="110" height="52" rx="6" fill="#cfe2ff" stroke="#333" stroke-width="1.5"/>
+<text x="1063.0" y="722.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Decode</text>
+<text x="1063.0" y="736.0" font-size="10.5" text-anchor="middle" fill="#000">CJALR/RA chk</text>
+<text x="1063.0" y="750.0" font-size="10.5" text-anchor="middle" fill="#000">RF addr</text>
+<line x1="1118" y1="732" x2="1181" y2="732" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1177" y="628" width="26" height="158" fill="#cddcf3"/>
+<rect x="1184" y="628" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="1184,768 1193,774 1184,780" fill="#fff"/>
+<rect x="1157.8" y="610" width="64.4" height="17" rx="4" fill="#0b2a6b"/>
+<text x="1190" y="623" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">s1 FIFO</text>
+<text x="1065" y="670" font-size="12" text-anchor="middle" fill="#666">(slack)</text>
+<path d="M844,640 C844,632 273,632 273,638" fill="none" stroke="#c00000" stroke-width="2" stroke-dasharray="6,3" marker-end="url(#ar)"/>
+<rect x="1198" y="640" width="150" height="118" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1273.0" y="689.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Issue</text>
+<text x="1273.0" y="703.0" font-size="10.5" text-anchor="middle" fill="#000">issuer, operand fwd</text>
+<text x="1273.0" y="717.0" font-size="10.5" text-anchor="middle" fill="#000">-> ALU / LSU / MD</text>
+<line x1="1348" y1="699" x2="1431" y2="699" stroke="#000" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="1427" y="628" width="26" height="158" fill="#cddcf3"/>
+<rect x="1434" y="628" width="12" height="158" fill="#0b2a6b" stroke="#000" stroke-width="1"/>
+<polygon points="1434,768 1443,774 1434,780" fill="#fff"/>
+<rect x="1404.2" y="610" width="71.6" height="17" rx="4" fill="#0b2a6b"/>
+<text x="1440" y="623" font-size="11.5" text-anchor="middle" fill="#fff" font-weight="bold">issue/EX</text>
+<rect x="1448" y="640" width="150" height="118" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1523.0" y="696.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold">Execute / commit</text>
+<text x="1523.0" y="710.0" font-size="10.5" text-anchor="middle" fill="#000">writeback</text>
+<text x="20" y="830" font-size="13" text-anchor="start" fill="#000">Most slack: align+BP and RVC+decode split across cycles 3/4; costs 1 more cycle of fetch-to-issue latency (branch-mispredict penalty).</text>
+<text x="20" y="882" font-size="14" text-anchor="start" fill="#000" font-weight="bold">Legend:</text>
+<rect x="100" y="866" width="24" height="22" rx="6" fill="#e6e6e6" stroke="#333" stroke-width="1.5"/>
+<text x="112.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="130" y="882" font-size="12.5" text-anchor="start" fill="#000">fetch address</text>
+<rect x="265" y="866" width="24" height="22" rx="6" fill="#cfcfcf" stroke="#333" stroke-width="1.5"/>
+<text x="277.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="295" y="882" font-size="12.5" text-anchor="start" fill="#000">I-memory</text>
+<rect x="430" y="866" width="24" height="22" rx="6" fill="#ffd8a8" stroke="#333" stroke-width="1.5"/>
+<text x="442.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="460" y="882" font-size="12.5" text-anchor="start" fill="#000">alignment</text>
+<rect x="595" y="866" width="24" height="22" rx="6" fill="#ffc2c2" stroke="#333" stroke-width="1.5"/>
+<text x="607.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="625" y="882" font-size="12.5" text-anchor="start" fill="#000">branch predict</text>
+<rect x="760" y="866" width="24" height="22" rx="6" fill="#c8ecc8" stroke="#333" stroke-width="1.5"/>
+<text x="772.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="790" y="882" font-size="12.5" text-anchor="start" fill="#000">RVC expander</text>
+<rect x="925" y="866" width="24" height="22" rx="6" fill="#cfe2ff" stroke="#333" stroke-width="1.5"/>
+<text x="937.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="955" y="882" font-size="12.5" text-anchor="start" fill="#000">decode / RF</text>
+<rect x="1090" y="866" width="24" height="22" rx="6" fill="#e3d5f5" stroke="#333" stroke-width="1.5"/>
+<text x="1102.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="1120" y="882" font-size="12.5" text-anchor="start" fill="#000">back-end (common)</text>
+<rect x="1255" y="866" width="24" height="22" rx="6" fill="#ffffff" stroke="#333" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="1267.0" y="881.0" font-size="12.5" text-anchor="middle" fill="#000" font-weight="bold"></text>
+<text x="1285" y="882" font-size="12.5" text-anchor="start" fill="#000">s0 write-through</text>
+<rect x="96" y="898" width="20" height="28" fill="#cddcf3"/><rect x="100" y="898" width="12" height="28" fill="#0b2a6b" stroke="#000"/><polygon points="100,912 109,918 100,924" fill="#fff"/>
+<text x="122" y="917" font-size="12.5" text-anchor="start" fill="#000">pipeline flop (FIFO / register)</text>
+<rect x="96" y="930" width="10" height="24" fill="#fff" stroke="#777" stroke-width="1.5" stroke-dasharray="4,3"/>
+<text x="114" y="947" font-size="12.5" text-anchor="start" fill="#000">synchronous I-mem read (address sampled by the memory)</text>
+<path d="M360,912 L420,912" stroke="#c00000" stroke-width="2" stroke-dasharray="6,3" marker-end="url(#ar)"/>
+<text x="428" y="917" font-size="12.5" text-anchor="start" fill="#000">same-cycle predicted-PC redirect: predict_pc_set -> fetch_addr_n -> instr_addr_o (fetch loop)</text>
+<text x="20" y="978" font-size="12" text-anchor="start" fill="#333">Back-end: pipeline-stage counts are from kudu_cfg_pkg.sv (5/4/6). The two back-end columns are a simplified view of issuer -> ALU/LSU/MD -> commit and are identical in all configs.</text>
+<text x="20" y="996" font-size="12" text-anchor="start" fill="#333">Sources: if_stage.sv (prefetch_buffer64 -> branch_predict -> optional compressed_decoder), prefetch_buffer64.sv gen_rdata_bypass, ir_stage.sv (dual_fifo WrThrough / stage_fifo s0, s1 stage_fifo, ir_decoder).</text>
+</svg>

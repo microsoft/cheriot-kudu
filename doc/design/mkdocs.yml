@@ -1,0 +1,73 @@
+site_name: CHERIoT-Kudu Design Document
+site_description: Micro-architecture of the CHERIoT-Kudu dual-issue RISC-V core
+repo_url: https://github.com/microsoft/cheriot-kudu
+repo_name: microsoft/cheriot-kudu
+site_url: https://microsoft.github.io/cheriot-kudu/
+edit_uri: edit/main/doc/design/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.indexes
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - glightbox:
+      zoomable: true
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Micro-architecture overview:
+      - architecture/index.md
+      - Pipeline details: architecture/pipeline.md
+      - Pipeline configurations: architecture/configurations.md
+  - Front end:
+      - Fetch stage: frontend/fetch.md
+      - IR stage: frontend/ir-stage.md
+  - Back end:
+      - Issuer: backend/issuer.md
+      - ALU pipelines: backend/alu-pipeline.md
+      - MULT pipeline: backend/mult-pipeline.md
+      - Load/store pipeline: backend/load-store.md
+      - Scoreboard and commit: backend/scoreboard-commit.md
+  - CHERIoT support: cheriot/cheriot-support.md
+  - Core configuration:
+      - config/index.md
+      - Top-level parameters: config/parameters.md
+      - Static inputs: config/static-inputs.md
+      - cpu_ctrl CSR: config/cpu-ctrl.md

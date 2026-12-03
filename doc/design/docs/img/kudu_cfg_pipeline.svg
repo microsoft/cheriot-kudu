@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="970" viewBox="0 0 1320 970" font-family="Helvetica, Arial, sans-serif">
+<defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#000"/></marker></defs>
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="660.0" y="34" font-size="20" text-anchor="middle" fill="#000" font-weight="bold">Kudu pipeline configurations: front-end register stages (kudu_cfg_pkg.sv)</text>
+<rect x="10" y="62" width="1300" height="186" rx="10" fill="none" stroke="#bbb"/>
+<text x="24" y="88" font-size="17" text-anchor="start" fill="#000" font-weight="bold">CFG1  (KuduCfg1 / 1x)</text>
+<text x="24" y="110" font-size="15" text-anchor="start" fill="#1f4e9a" font-weight="bold">5 stages  =  1-0-1 + 3</text>
+<text x="24" y="130" font-size="12.5" text-anchor="start" fill="#000">IfRdataBypass=0, IrStageBypass=2'b01</text>
+<rect x="24" y="171" width="100" height="50" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="74.0" y="190.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Instr mem</text>
+<text x="74.0" y="210.0" font-size="12.5" text-anchor="middle" fill="#000">64-bit rdata</text>
+<line x1="124" y1="196" x2="152" y2="196" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="154" y="150" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="249.0" y="190.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IF rdata reg</text>
+<text x="249.0" y="210.0" font-size="12.5" text-anchor="middle" fill="#000">instr_rdata registered</text>
+<text x="249.0" y="226.0" font-size="12.5" text-anchor="middle" fill="#000">IfRdataBypass=0</text>
+<line x1="344" y1="196" x2="372" y2="196" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="374" y="150" width="190" height="92" rx="8" fill="#fff4cc" stroke="#a07800" stroke-width="2"/>
+<text x="469.0" y="190.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Fetch FIFO + BP</text>
+<text x="469.0" y="210.0" font-size="12.5" text-anchor="middle" fill="#000">predecode, branch predict</text>
+<text x="469.0" y="226.0" font-size="12.5" text-anchor="middle" fill="#000">BHT 32, compute target</text>
+<line x1="564" y1="196" x2="592" y2="196" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="594" y="150" width="190" height="92" rx="8" fill="#ffffff" stroke="#888" stroke-width="2" stroke-dasharray="6,4"/>
+<text x="689.0" y="190.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#555">IR s0 FIFO</text>
+<text x="689.0" y="210.0" font-size="12.5" text-anchor="middle" fill="#555">write-through (no delay)</text>
+<text x="689.0" y="226.0" font-size="12.5" text-anchor="middle" fill="#555">IrStageBypass[0]=1</text>
+<line x1="784" y1="196" x2="812" y2="196" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="814" y="150" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="909.0" y="190.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IR s1 register</text>
+<text x="909.0" y="210.0" font-size="12.5" text-anchor="middle" fill="#000">RVC decoder (IrCompDecEn)</text>
+<text x="909.0" y="226.0" font-size="12.5" text-anchor="middle" fill="#000">IrStageBypass[1]=0</text>
+<line x1="1004" y1="196" x2="1032" y2="196" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1034" y="150" width="252" height="92" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="1160.0" y="182.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Common back-end</text>
+<text x="1160.0" y="202.0" font-size="12.5" text-anchor="middle" fill="#000">issuer / regfile, ALU x2, LSU, MD</text>
+<text x="1160.0" y="218.0" font-size="12.5" text-anchor="middle" fill="#000">branch unit, CSR, commit</text>
+<text x="1160.0" y="234.0" font-size="12.5" text-anchor="middle" fill="#000">3 stages, same in all configs</text>
+<rect x="10" y="262" width="1300" height="186" rx="10" fill="none" stroke="#bbb"/>
+<text x="24" y="288" font-size="17" text-anchor="start" fill="#000" font-weight="bold">CFG2  (KuduCfg2)</text>
+<text x="24" y="310" font-size="15" text-anchor="start" fill="#1f4e9a" font-weight="bold">4 stages  =  0-1-0 + 3</text>
+<text x="24" y="330" font-size="12.5" text-anchor="start" fill="#000">IfRdataBypass=1, IrStageBypass=2'b10</text>
+<rect x="24" y="371" width="100" height="50" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="74.0" y="390.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Instr mem</text>
+<text x="74.0" y="410.0" font-size="12.5" text-anchor="middle" fill="#000">64-bit rdata</text>
+<line x1="124" y1="396" x2="152" y2="396" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="154" y="350" width="190" height="92" rx="8" fill="#ffffff" stroke="#888" stroke-width="2" stroke-dasharray="6,4"/>
+<text x="249.0" y="390.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#555">IF rdata reg</text>
+<text x="249.0" y="410.0" font-size="12.5" text-anchor="middle" fill="#555">bypassed: rdata direct</text>
+<text x="249.0" y="426.0" font-size="12.5" text-anchor="middle" fill="#555">IfRdataBypass=1</text>
+<line x1="344" y1="396" x2="372" y2="396" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="374" y="350" width="190" height="92" rx="8" fill="#fff4cc" stroke="#a07800" stroke-width="2"/>
+<text x="469.0" y="390.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Fetch FIFO + BP</text>
+<text x="469.0" y="410.0" font-size="12.5" text-anchor="middle" fill="#000">+ RVC decoder (IfCompDecEn)</text>
+<text x="469.0" y="426.0" font-size="12.5" text-anchor="middle" fill="#000">BHT 16, BTB lookup</text>
+<line x1="564" y1="396" x2="592" y2="396" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="594" y="350" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="689.0" y="390.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IR s0 FIFO</text>
+<text x="689.0" y="410.0" font-size="12.5" text-anchor="middle" fill="#000">registered (peek read)</text>
+<text x="689.0" y="426.0" font-size="12.5" text-anchor="middle" fill="#000">IrStageBypass[0]=0</text>
+<line x1="784" y1="396" x2="812" y2="396" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="814" y="350" width="190" height="92" rx="8" fill="#ffffff" stroke="#888" stroke-width="2" stroke-dasharray="6,4"/>
+<text x="909.0" y="390.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#555">IR s1 register</text>
+<text x="909.0" y="410.0" font-size="12.5" text-anchor="middle" fill="#555">removed: s0 feeds decode</text>
+<text x="909.0" y="426.0" font-size="12.5" text-anchor="middle" fill="#555">IrStageBypass[1]=1</text>
+<line x1="1004" y1="396" x2="1032" y2="396" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1034" y="350" width="252" height="92" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="1160.0" y="382.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Common back-end</text>
+<text x="1160.0" y="402.0" font-size="12.5" text-anchor="middle" fill="#000">issuer / regfile, ALU x2, LSU, MD</text>
+<text x="1160.0" y="418.0" font-size="12.5" text-anchor="middle" fill="#000">branch unit, CSR, commit</text>
+<text x="1160.0" y="434.0" font-size="12.5" text-anchor="middle" fill="#000">3 stages, same in all configs</text>
+<rect x="10" y="462" width="1300" height="186" rx="10" fill="none" stroke="#bbb"/>
+<text x="24" y="488" font-size="17" text-anchor="start" fill="#000" font-weight="bold">CFG3  (KuduCfg3)</text>
+<text x="24" y="510" font-size="15" text-anchor="start" fill="#1f4e9a" font-weight="bold">6 stages  =  1-1-1 + 3</text>
+<text x="24" y="530" font-size="12.5" text-anchor="start" fill="#000">IfRdataBypass=0, IrStageBypass=2'b00</text>
+<rect x="24" y="571" width="100" height="50" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="74.0" y="590.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Instr mem</text>
+<text x="74.0" y="610.0" font-size="12.5" text-anchor="middle" fill="#000">64-bit rdata</text>
+<line x1="124" y1="596" x2="152" y2="596" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="154" y="550" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="249.0" y="590.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IF rdata reg</text>
+<text x="249.0" y="610.0" font-size="12.5" text-anchor="middle" fill="#000">instr_rdata registered</text>
+<text x="249.0" y="626.0" font-size="12.5" text-anchor="middle" fill="#000">IfRdataBypass=0</text>
+<line x1="344" y1="596" x2="372" y2="596" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="374" y="550" width="190" height="92" rx="8" fill="#fff4cc" stroke="#a07800" stroke-width="2"/>
+<text x="469.0" y="590.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Fetch FIFO + BP</text>
+<text x="469.0" y="610.0" font-size="12.5" text-anchor="middle" fill="#000">predecode, branch predict</text>
+<text x="469.0" y="626.0" font-size="12.5" text-anchor="middle" fill="#000">BHT 32, compute target</text>
+<line x1="564" y1="596" x2="592" y2="596" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="594" y="550" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="689.0" y="590.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IR s0 FIFO</text>
+<text x="689.0" y="610.0" font-size="12.5" text-anchor="middle" fill="#000">registered</text>
+<text x="689.0" y="626.0" font-size="12.5" text-anchor="middle" fill="#000">IrStageBypass[0]=0</text>
+<line x1="784" y1="596" x2="812" y2="596" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="814" y="550" width="190" height="92" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="909.0" y="590.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">IR s1 register</text>
+<text x="909.0" y="610.0" font-size="12.5" text-anchor="middle" fill="#000">RVC decoder (IrCompDecEn)</text>
+<text x="909.0" y="626.0" font-size="12.5" text-anchor="middle" fill="#000">IrStageBypass[1]=0</text>
+<line x1="1004" y1="596" x2="1032" y2="596" stroke="#000" stroke-width="2" marker-end="url(#a)"/>
+<rect x="1034" y="550" width="252" height="92" rx="8" fill="#e6e6e6" stroke="#444" stroke-width="2"/>
+<text x="1160.0" y="582.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000">Common back-end</text>
+<text x="1160.0" y="602.0" font-size="12.5" text-anchor="middle" fill="#000">issuer / regfile, ALU x2, LSU, MD</text>
+<text x="1160.0" y="618.0" font-size="12.5" text-anchor="middle" fill="#000">branch unit, CSR, commit</text>
+<text x="1160.0" y="634.0" font-size="12.5" text-anchor="middle" fill="#000">3 stages, same in all configs</text>
+<text x="24" y="688" font-size="14" text-anchor="start" fill="#000" font-weight="bold">Legend:</text>
+<rect x="100" y="670" width="150" height="32" rx="8" fill="#cfe2ff" stroke="#1f4e9a" stroke-width="2"/>
+<text x="175.0" y="680.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000"></text>
+<text x="175.0" y="700.0" font-size="12.5" text-anchor="middle" fill="#000"></text>
+<text x="175" y="691" font-size="13" text-anchor="middle" fill="#000">register stage</text>
+<rect x="270" y="670" width="150" height="32" rx="8" fill="#ffffff" stroke="#888" stroke-width="2" stroke-dasharray="6,4"/>
+<text x="345.0" y="680.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#555"></text>
+<text x="345.0" y="700.0" font-size="12.5" text-anchor="middle" fill="#555"></text>
+<text x="345" y="691" font-size="13" text-anchor="middle" fill="#555">bypassed / no cycle</text>
+<rect x="440" y="670" width="170" height="32" rx="8" fill="#fff4cc" stroke="#a07800" stroke-width="2"/>
+<text x="525.0" y="680.0" font-size="15" font-weight="bold" text-anchor="middle" fill="#000"></text>
+<text x="525.0" y="700.0" font-size="12.5" text-anchor="middle" fill="#000"></text>
+<text x="525" y="691" font-size="13" text-anchor="middle" fill="#000">fetch logic (all cfgs)</text>
+<rect x="16" y="706" width="1288" height="216" fill="#fafafa" stroke="#bbb"/>
+<text x="24" y="726" font-size="14" text-anchor="start" fill="#000" font-weight="bold">Parameter</text>
+<text x="300" y="726" font-size="14" text-anchor="start" fill="#000" font-weight="bold">CFG1</text>
+<text x="520" y="726" font-size="14" text-anchor="start" fill="#000" font-weight="bold">CFG2</text>
+<text x="740" y="726" font-size="14" text-anchor="start" fill="#000" font-weight="bold">CFG3</text>
+<text x="960" y="726" font-size="14" text-anchor="start" fill="#000" font-weight="bold">Effect</text>
+<text x="24" y="752" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">IfRdataBypass</text>
+<text x="300" y="752" font-size="13.5" text-anchor="start" fill="#000">0</text>
+<text x="520" y="752" font-size="13.5" text-anchor="start" fill="#b00000">1</text>
+<text x="740" y="752" font-size="13.5" text-anchor="start" fill="#000">0</text>
+<text x="960" y="752" font-size="13.5" text-anchor="start" fill="#000">instr_rdata register</text>
+<text x="24" y="778" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">IrStageBypass</text>
+<text x="300" y="778" font-size="13.5" text-anchor="start" fill="#000">2'b01</text>
+<text x="520" y="778" font-size="13.5" text-anchor="start" fill="#b00000">2'b10</text>
+<text x="740" y="778" font-size="13.5" text-anchor="start" fill="#000">2'b00</text>
+<text x="960" y="778" font-size="13.5" text-anchor="start" fill="#000">[0] s0 write-through, [1] no s1</text>
+<text x="24" y="804" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">IfCompDecEn / IrCompDecEn</text>
+<text x="300" y="804" font-size="13.5" text-anchor="start" fill="#000">0 / 1</text>
+<text x="520" y="804" font-size="13.5" text-anchor="start" fill="#b00000">1 / 0</text>
+<text x="740" y="804" font-size="13.5" text-anchor="start" fill="#000">0 / 1</text>
+<text x="960" y="804" font-size="13.5" text-anchor="start" fill="#000">where RVC expands</text>
+<text x="24" y="830" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">PredictUseBtb / BHT size</text>
+<text x="300" y="830" font-size="13.5" text-anchor="start" fill="#000">0 / 32</text>
+<text x="520" y="830" font-size="13.5" text-anchor="start" fill="#b00000">1 / 16</text>
+<text x="740" y="830" font-size="13.5" text-anchor="start" fill="#000">0 / 32</text>
+<text x="960" y="830" font-size="13.5" text-anchor="start" fill="#000">BP target, history</text>
+<text x="24" y="856" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">PredictRA</text>
+<text x="300" y="856" font-size="13.5" text-anchor="start" fill="#000">1</text>
+<text x="520" y="856" font-size="13.5" text-anchor="start" fill="#b00000">0</text>
+<text x="740" y="856" font-size="13.5" text-anchor="start" fill="#000">1</text>
+<text x="960" y="856" font-size="13.5" text-anchor="start" fill="#000">return-address predict</text>
+<text x="24" y="882" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">AltEnable</text>
+<text x="300" y="882" font-size="13.5" text-anchor="start" fill="#000">1</text>
+<text x="520" y="882" font-size="13.5" text-anchor="start" fill="#b00000">0</text>
+<text x="740" y="882" font-size="13.5" text-anchor="start" fill="#000">1</text>
+<text x="960" y="882" font-size="13.5" text-anchor="start" fill="#000">alternate-path on mispredict</text>
+<text x="24" y="908" font-size="13.5" text-anchor="start" fill="#000" font-weight="bold">PrefetchDepth / IrS0Depth</text>
+<text x="300" y="908" font-size="13.5" text-anchor="start" fill="#000">3 / 4</text>
+<text x="520" y="908" font-size="13.5" text-anchor="start" fill="#b00000">2 / 2</text>
+<text x="740" y="908" font-size="13.5" text-anchor="start" fill="#000">3 / 4</text>
+<text x="960" y="908" font-size="13.5" text-anchor="start" fill="#000">buffer depths</text>
+<text x="1296" y="938" font-size="12" text-anchor="end" fill="#333">CFG2 values that differ from CFG1/CFG3 in red. KuduCfg1x = KuduCfg1 except CJALRErrEn=0.</text>
+</svg>
