@@ -707,6 +707,7 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
           dcsr_d.mprven = 1'b0;
           dcsr_d.stopcount = 1'b0;
           dcsr_d.stoptime = 1'b0;
+          dcsr_d.ebreaks = 1'b0;
 
           // forced to be zero
           dcsr_d.zero0 = 1'b0;
@@ -788,6 +789,10 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
 
       csr_restore_dret_i: begin // DRET
         priv_lvl_d = dcsr_q.prv;
+        if (dcsr_q.prv != PRIV_LVL_M) begin  // Risc-v debug 1.0 fix
+          mstatus_en     = 1'b1;
+          mstatus_d.mprv = 1'b0;
+        end
       end // csr_restore_dret_i
 
       csr_restore_mret_i: begin // MRET
