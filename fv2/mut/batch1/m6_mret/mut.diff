@@ -1,0 +1,11 @@
+--- a/rtl/cs_registers.sv
++++ b/rtl/cs_registers.sv
+@@ -793,7 +793,7 @@
+       csr_restore_mret_i: begin // MRET
+         priv_lvl_d     = mstatus_q.mpp;
+         mstatus_en     = 1'b1;
+-        mstatus_d.mie  = mstatus_q.mpie; // re-enable interrupts
++        mstatus_d.mie  = 1'b1; // re-enable interrupts
+ 
+         // merge in upstream change 9/7/2022  // LEC_NOT_COMPATIBLE
+         if (mstatus_q.mpp != PRIV_LVL_M) begin

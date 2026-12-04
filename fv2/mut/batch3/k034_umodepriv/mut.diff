@@ -1,0 +1,13 @@
+--- a/rtl/issuer.sv
++++ b/rtl/issuer.sv
+@@ -760,9 +760,7 @@
+ 
+   assign ebreak_enter_debug = ~debug_mode_q &  ir_valid_i[0] & ~ir_any_err[0] & ir0_dec.sysctl.ebrk & debug_ebreak;
+ 
+-  assign ir0_mode_err = (ir0_dec.sysctl.dret & ~debug_mode_q) |
+-                        (ir0_dec.sysctl.mret & (priv_mode_i != PRIV_LVL_M)) |
+-                        (ir0_dec.sysctl.wfi & csr_mstatus_tw_i & (priv_mode_i != PRIV_LVL_M));
++  assign ir0_mode_err = (ir0_dec.sysctl.dret & ~debug_mode_q);   // MUTANT KUDU-034
+ 
+   assign handle_step  = ir_valid_i[0] & ~debug_mode_q & debug_step_i;
+ 

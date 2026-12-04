@@ -1,0 +1,11 @@
+--- a/rtl/load_store_unit.sv
++++ b/rtl/load_store_unit.sv
+@@ -160,7 +160,7 @@
+             unique case (data_offset)
+               2'b00:   data_be = 4'b0011;
+               2'b01:   data_be = 4'b0110;
+-              2'b10:   data_be = 4'b1100;
++              2'b10:   data_be = 4'b0011;
+               2'b11:   data_be = 4'b1000;
+               default: data_be = 4'b1111;
+             endcase // case (data_offset)

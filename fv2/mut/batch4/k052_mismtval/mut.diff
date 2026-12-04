@@ -1,0 +1,15 @@
+--- a/rtl/load_store_unit.sv
++++ b/rtl/load_store_unit.sv
+@@ -494,7 +494,11 @@
+   // Where an aligned access or the first half of a misaligned access sees 
+   // an error provide the calculated access address. For the second half of
+   // a misaligned access provide the word aligned address of the second half.
+-  assign addr_last_d = handle_misaligned_q ? data_addr_w_aligned : data_addr;
++  // MUTANT KUDU-052 (analogue of the pre-a6e599e bug): when the second half is
++  // granted together with the first rvalid, latch the first word's aligned address.
++  assign addr_last_d = ((ls_fsm_cs == WAIT_RVALID_MIS) && data_rvalid_i && data_gnt_i) ?
++                       {lsu_req_info_i.addr[31:2], 2'b00} :
++                       handle_misaligned_q ? data_addr_w_aligned : data_addr;
+ 
+   always_ff @(posedge clk_i or negedge rst_ni) begin
+     if (!rst_ni) begin

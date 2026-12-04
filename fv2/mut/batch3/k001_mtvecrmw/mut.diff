@@ -1,0 +1,11 @@
+--- a/rtl/cs_registers.sv
++++ b/rtl/cs_registers.sv
+@@ -1658,7 +1658,7 @@
+ 
+   assign mtvec_xepc_rcap = rv32_mtvec_wr ? mtvec_q : 
+                            rv32_depc_wr ? depc_q : mepc_q;
+-  assign new_addr_tmp    = csr_wdata32[31:0];  // include the csr bit set/clear case 
++  assign new_addr_tmp    = csr_wdata_i[31:0];  // MUTANT KUDU-001
+ 
+   assign scr_wfcap1  = (rv32_mtvec_wr | rv32_mepc_wr | rv32_depc_wr) ? op2fullcap(reg2opcap(mtvec_xepc_rcap)) : 
+                        full_cap_t'(csr_wdata_i);

@@ -1,0 +1,45 @@
+--- a/main.sail
++++ b/main.sail
+@@ -29,6 +29,7 @@
+   and spec_internal_error output registers instead of being silently ignored.
+   Architectural state is then whatever the model had updated before the
+   throw, so the harness must treat such steps as "spec undefined".
++- instruction-bus access faults (fetch_bus_err, see altFetch).
+ - spec_trap (set by trap_handler, cleared here) reports that this step took
+   a trap; it replaces the mstack_cause sentinel of the lowRISC Ibex model.
+ */
+@@ -45,6 +46,13 @@
+ 
+ function isRVC(h : bits(16)) -> bool = ~ (h[1 .. 0] == 0b11)
+ 
++/* kudu-fv: instruction-bus access faults. The SV build turns this into an
++ * input port (-sv-fun2wires fetch_bus_err) driven by the harness with the
++ * bus error of the 2-byte parcel at addr; as in riscv_fetch.sail the low
++ * parcel faults with mtval = PC and the high parcel with mtval = PC + 2. */
++val fetch_bus_err : xlenbits -> bool
++function fetch_bus_err(addr) = false
++
+ // modified version of what one can find in riscv_fetch.sail
+ val altFetch : (bits(16), bits(16)) -> FetchResult
+ function altFetch(ilo: bits(16), ihi: bits(16)) -> FetchResult =
+@@ -53,6 +61,8 @@
+       Ext_FetchAddr_OK(use_pc) => {
+         if (use_pc[0] != bitzero | (use_pc[1] != bitzero & (~ (haveRVC()))))
+         then F_Error(E_Fetch_Addr_Align(), PC)
++        else if fetch_bus_err(PC)
++        then F_Error(E_Fetch_Access_Fault(), PC)
+         else if isRVC(ilo)
+         then F_RVC(ilo)
+         else {
+@@ -60,7 +70,10 @@
+           PC_hi : xlenbits = PC + 2;
+           match ext_fetch_check_pc(PC, PC_hi) {
+               Ext_FetchAddr_Error(e)      => F_Ext_Error(e),
+-              Ext_FetchAddr_OK(use_pc_hi) => F_Base(append(ihi, ilo))
++              Ext_FetchAddr_OK(use_pc_hi) =>
++                if fetch_bus_err(PC_hi)
++                then F_Error(E_Fetch_Access_Fault(), PC_hi)
++                else F_Base(append(ihi, ilo))
+           }
+         }
+       }

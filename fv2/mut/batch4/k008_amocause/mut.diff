@@ -1,0 +1,11 @@
+--- a/rtl/load_store_unit.sv
++++ b/rtl/load_store_unit.sv
+@@ -600,7 +600,7 @@
+       lsu_err_mcause = EXC_CAUSE_CHERI_FAULT;
+       lsu_err_mtval  = {22'h0, lsu_req_info_q.rs1, ls_err_cause[4:0]};
+     end else if (data_or_pmp_err) begin
+-      lsu_err_mcause = (lsu_req_info_q.is_load & (lsu_req_info_q.amo_flag[3:2] == 2'b00)) ? 
++      lsu_err_mcause = lsu_req_info_q.is_load ?  // MUTANT KUDU-008: AMO read phase -> load fault
+                        EXC_CAUSE_LOAD_ACCESS_FAULT : EXC_CAUSE_STORE_ACCESS_FAULT;
+       lsu_err_mtval  = addr_last_q;
+     end else if (csr_err & illegal_csr_insn_i) begin

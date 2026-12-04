@@ -1,0 +1,62 @@
+--- a/riscv_mem.sail
++++ b/riscv_mem.sail
+@@ -63,12 +63,24 @@
+     (true,  false, true)  => throw(Error_not_implemented("sc.aq"))
+   }
+ 
++/* kudu-fv (E2E_DERR): data-bus access faults. The SV build turns these into
++ * input ports (-sv-fun2wires 2:data_rd_err / 2:data_wr_err), driven by the
++ * harness with the bus error of the word access at addr (slot 0 = the first
++ * word of the access, slot 1 = the second). The word is still read/written
++ * (read_ram/write_ram are invoked as before, matching Kudu, which makes the
++ * bus request and learns of the error only at the response). */
++val data_rd_err : xlenbits -> bool
++function data_rd_err(addr) = false
++val data_wr_err : xlenbits -> bool
++function data_wr_err(addr) = false
++
+ // only used for actual memory regions, to avoid MMIO effects
+ function phys_mem_read_word_aligned (t : AccessType(ext_access_type), paddr : xlenbits, aq: bool, rl: bool, res: bool) -> MemoryOpResult(bits(32)) = {
+   let result = (match read_kind_of_flags(aq, rl, res) {
+     Some(rk) => Some(read_ram(rk, paddr)),
+     None()   => None()
+   }) : option(bits(32));
++  let result : option(bits(32)) = if data_rd_err(paddr) then None() else result;
+   match (t, result) {
+     (Execute(),  None()) => MemException(paddr, E_Fetch_Access_Fault()),
+     (Read(Data), None()) => MemException(paddr, E_Load_Access_Fault()),
+@@ -108,7 +120,10 @@
+ 
+   let res_fst = (match pmpCheck(unsigned(aligned), 4, t, priv) {
+     Some(e) => MemException(paddr, e), // Use misaligned version
+-    None() => phys_mem_read_word_aligned(t, aligned, aq, rl, res),
++    None() => match phys_mem_read_word_aligned(t, aligned, aq, rl, res) {
++      MemException(_, e) => MemException(paddr, e),
++      MemValue(v) => MemValue(v)
++    }
+   }) : MemoryOpResult(bits(32));
+ 
+   if 4 - unsigned(paddr[1..0]) < width then {
+@@ -253,7 +268,9 @@
+   write_ram(wk, paddr, data, be);
+   if   get_config_print_mem()
+   then print_mem("mem[" ^ BitStr(paddr) ^ "] <- " ^ BitStr(data));
+-  MemValue(true)
++  if data_wr_err(paddr)
++  then MemException(paddr, E_SAMO_Access_Fault())
++  else MemValue(true)
+ }
+ 
+ /* dispatches to MMIO regions or physical memory regions depending on physical memory map */
+@@ -289,7 +306,10 @@
+ 
+   let res_fst = (match pmpCheck(unsigned(aligned), 4, typ, priv) {
+     Some(e) => MemException(paddr, e), // Use misaligned version
+-    None() => phys_mem_write_word_aligned(wk, aligned, fst_data, fst_be),
++    None() => match phys_mem_write_word_aligned(wk, aligned, fst_data, fst_be) {
++      MemException(_, e) => MemException(paddr, e),
++      MemValue(v) => MemValue(v)
++    }
+   }) : MemoryOpResult(bool);
+ 
+   if 4 - unsigned(paddr[1..0]) < width then {

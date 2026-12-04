@@ -8,12 +8,12 @@
 # liveNative is 1, +define+E2E_LIVE_NATIVE (the s_eventually forms).
 # Leaves the design elaborated and clocked; the caller sets the reset.
 
-if {[info exists ::env(T)]} {
-  set tools $::env(T)
-} elseif {[info exists ::env(E2E_TOOLS)]} {
+if {[info exists ::env(E2E_TOOLS)]} {
   set tools $::env(E2E_TOOLS)
+} elseif {[info exists ::env(T)]} {
+  set tools $::env(T)
 } else {
-  set tools /home/scratch/fortress/kunyanliu/e2e_tools
+  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, README.md 8.1)"
 }
 if {![info exists liveNative]} { set liveNative 0 }
 

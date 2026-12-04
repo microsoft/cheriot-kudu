@@ -1,0 +1,11 @@
+--- a/rtl/compressed_decoder.sv
++++ b/rtl/compressed_decoder.sv
+@@ -177,7 +177,7 @@
+                 nzuimm = {insn16[12], insn16[6:2]};
+                 rd_dec = (nzuimm == 0)? 5'h0 : {2'b01, insn16[9:7]};
+                 
+-                insn32 = {1'b0, insn16[10], 5'b0, insn16[6:2], rd_dec,
++                insn32 = {1'b0, 1'b0, 5'b0, insn16[6:2], rd_dec,
+                            3'b101, rd_dec, {OPCODE_OP_IMM}};
+                 if (insn16[12] == 1'b1)  illegal_c_insn = 1'b1;
+               end

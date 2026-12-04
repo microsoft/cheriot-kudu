@@ -1,0 +1,11 @@
+--- a/rtl/mult_pipeline.sv
++++ b/rtl/mult_pipeline.sv
+@@ -178,7 +178,7 @@
+         {7'b000_0001, 3'b010}: begin // mulhsu
+           mult_sel         = 1'b1;
+           md_operator    = MD_OP_MULH;
+-          md_signed_mode = 2'b01;
++          md_signed_mode = 2'b11;
+         end
+         {7'b000_0001, 3'b011}: begin // mulhu
+           mult_sel         = 1'b1;

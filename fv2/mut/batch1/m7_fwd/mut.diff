@@ -1,0 +1,11 @@
+--- a/rtl/issuer.sv
++++ b/rtl/issuer.sv
+@@ -176,7 +176,7 @@
+     fwd_any = 1'b0;
+     for (i = 0; i < 4; i++) begin
+       rf_raddr_match[i][0] = fwd_info[i].valid[0] && (rf_raddr == fwd_info[i].addr0);
+-      rf_raddr_match[i][1] = fwd_info[i].valid[1] && (rf_raddr == fwd_info[i].addr1);
++      rf_raddr_match[i][1] = 1'b0;
+       fwd_any = fwd_any | rf_raddr_match[i][0] | rf_raddr_match[i][1]; 
+     end
+     fwd_mask = {OpW{~fwd_any}};

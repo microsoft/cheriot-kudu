@@ -1,0 +1,11 @@
+--- a/rtl/issuer.sv
++++ b/rtl/issuer.sv
+@@ -766,7 +766,7 @@
+ 
+   assign handle_step  = ir_valid_i[0] & ~debug_mode_q & debug_step_i;
+ 
+-  assign handle_irq     = irq_pending_i & (csr_mstatus_mie_i | (priv_mode_i != PRIV_LVL_M)) &
++  assign handle_irq     = irq_pending_i &
+                           ~debug_mode_q & ~debug_step_i;
+   assign handle_debug   = ~debug_mode_q & (debug_req_i | ebreak_enter_debug | step_req_q | 
+                                            (ir_valid_i[0] & ir0_dec.is_brkpt));

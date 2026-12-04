@@ -1,0 +1,11 @@
+--- a/rtl/cheri_alu.sv
++++ b/rtl/cheri_alu.sv
+@@ -106,7 +106,7 @@
+                        (~cs2_fcap.perms[PERM_US]);    
+           imd_fcap                = cs1_fcap;
+           imd_fcap.otype          = OTYPE_UNSEALED;
+-          imd_fcap.perms[PERM_GL] = cs1_fcap.perms[PERM_GL] & cs2_fcap.perms[PERM_GL];
++          imd_fcap.perms[PERM_GL] = cs1_fcap.perms[PERM_GL];
+           imd_fcap.cperms         = compress_perms(imd_fcap.perms, cs1_fcap.cperms[5:4]);
+           imd_fcap.valid          = cs1_fcap.valid & (~perm_vio) & (~bound_vio);
+         end

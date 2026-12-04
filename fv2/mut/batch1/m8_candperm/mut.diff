@@ -1,0 +1,11 @@
+--- a/rtl/cheri_alu.sv
++++ b/rtl/cheri_alu.sv
+@@ -117,7 +117,7 @@
+           pmask           = cs2_fcap.addr[PERMS_W-1:0];
+           pmask[PERM_GL]  = 1'b1;
+           imd_fcap        = cs1_fcap;
+-          imd_fcap.perms  = cs1_fcap.perms & cs2_fcap.addr[PERMS_W-1:0];
++          imd_fcap.perms  = cs1_fcap.perms;
+           imd_fcap.cperms = compress_perms(imd_fcap.perms, cs1_fcap.cperms[5:4]);
+           // for sealed caps, clear tag unless perm mask (excluding GL) == all '1'
+           imd_fcap.valid  = cs1_fcap.valid & (~is_cap_sealed(cs1_fcap) | (&pmask));

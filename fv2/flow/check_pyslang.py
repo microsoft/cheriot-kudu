@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 # Parse + elaborate kudu RTL + Sail spec + fv2 harness with pyslang.
+# Run it with the Python of $E2E_TOOLS/pyenv (spec_build/setup_tools.sh), which
+# has the pinned pyslang (spec_build/toolchain/requirements.txt).
 import os, sys
-sys.path.insert(0, "/home/scratch/fortress/kunyanliu/pylib_pyslang")
 import pyslang
 from pyslang import driver as sd
 
 SUPER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-T = "/home/scratch/fortress/kunyanliu/e2e_tools"
+T = os.environ.get("E2E_TOOLS") or os.environ.get("T")
+if not T:
+    sys.exit("check_pyslang.py: set E2E_TOOLS (README.md 8.1)")
 RTL = SUPER + "/rtl"
 FV2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # -DE2E_IERR (instruction-bus errors) needs the spec with fetch_bus_err.

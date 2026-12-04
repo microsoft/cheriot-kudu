@@ -1,0 +1,5 @@
+# Python packages of the fv2 flow (Python 3.9), installed into $E2E_TOOLS/pyenv by setup_tools.sh
+# z3: SMT solver called by the Sail compiler (z3 executable from the wheel)
+z3-solver==4.13.0.0
+# pyslang: licence-free parse/elaboration check (flow/check_pyslang.py)
+pyslang==11.0.0

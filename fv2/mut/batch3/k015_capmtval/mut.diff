@@ -1,0 +1,12 @@
+--- a/rtl/load_store_unit.sv
++++ b/rtl/load_store_unit.sv
+@@ -593,8 +593,7 @@
+     if (lschk_err_final.any_fault & ls_err_cause[5] ) begin
+       lsu_err_mcause = (lsu_req_info_q.is_load & (lsu_req_info_q.amo_flag[3:2] == 2'b00)) ? 
+                        EXC_CAUSE_LOAD_ADDR_MISALIGN : EXC_CAUSE_STORE_ADDR_MISALIGN;
+-      lsu_err_mtval  = (lsu_req_info_q.is_cap || (|lsu_req_info_q.amo_flag)) ? 
+-                       lsu_req_info_q.addr : addr_last_q;
++      lsu_err_mtval  = addr_last_q;   // MUTANT KUDU-015
+     end else if (lschk_err_final.any_fault) begin
+       // CHERIoT requires rs1 as part of MTVAL info for cheri faults
+       lsu_err_mcause = EXC_CAUSE_CHERI_FAULT;

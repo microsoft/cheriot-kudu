@@ -1,0 +1,11 @@
+--- a/rtl/issuer.sv
++++ b/rtl/issuer.sv
+@@ -1043,7 +1043,7 @@
+         // - second bit adds 16 to fast interrupt ID
+         // for example EXC_CAUSE_IRQ_FAST_0 = {1'b1, 5'd16}
+         csr_exc_info_o.mcause = exc_cause_e'({2'b11, mfip_id});
+-      else if (irqs_i.irq_external) 
++      else if (irqs_i.irq_external & ~irqs_i.irq_software) 
+         csr_exc_info_o.mcause = EXC_CAUSE_IRQ_EXTERNAL_M;
+       else if (irqs_i.irq_software)
+         csr_exc_info_o.mcause = EXC_CAUSE_IRQ_SOFTWARE_M;

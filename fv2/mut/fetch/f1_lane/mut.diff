@@ -1,0 +1,11 @@
+--- a/rtl/fetch_fifo64.sv
++++ b/rtl/fetch_fifo64.sv
+@@ -292,7 +292,7 @@
+       out_is_jal    = {(comp_flag[0] ? jal_flag[1] : jal_flag[2]), jal_flag[0]};
+     end else if (instr_addr16 == 2'h1) begin
+       out_rdata0    = rdata128[47:16];
+-      out_rdata1    = comp_flag[1] ? rdata128[63:32] : rdata128[79:48];
++      out_rdata1    = comp_flag[1] ? rdata128[63:32] : rdata128[95:64];
+       out_is_comp   = {(comp_flag[1] ? comp_flag[2] : comp_flag[3]), comp_flag[1]};
+       out_is_branch = {(comp_flag[1] ? branch_flag[2] : branch_flag[3]), branch_flag[1]};
+       out_is_jal    = {(comp_flag[1] ? jal_flag[2] : jal_flag[3]), jal_flag[1]};

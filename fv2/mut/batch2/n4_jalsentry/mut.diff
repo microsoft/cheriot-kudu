@@ -1,0 +1,11 @@
+--- a/rtl/cheri_alu.sv
++++ b/rtl/cheri_alu.sv
+@@ -167,7 +167,7 @@
+       instr_i.is_jal :       // CJALR is handled separately by mult_pl
+         begin 
+           logic [2:0] seal_type;         
+-          seal_type       = csr_mstatus_mie_i ? OTYPE_SENTRY_IE_BKWD : OTYPE_SENTRY_ID_BKWD;
++          seal_type       = csr_mstatus_mie_i ? OTYPE_SENTRY_ID_BKWD : OTYPE_SENTRY_IE_BKWD;
+           imd_fcap        = pcc2fullcap_lite(pcc_cap_i, rv32_alu_result_i);
+           imd_fcap.otype  = (instr_i.rd == 5'h1) ? seal_type : imd_fcap.otype;
+           ptrmi9          = rv32_alu_result_i >> imd_fcap.exp;

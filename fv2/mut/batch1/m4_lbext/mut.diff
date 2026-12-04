@@ -1,0 +1,11 @@
+--- a/rtl/load_store_unit.sv
++++ b/rtl/load_store_unit.sv
+@@ -295,7 +295,7 @@
+         if (!lsu_req_info_q.sign_ext) begin
+           rdata_b_ext = {24'h00_0000, data_rdata_i[7:0]};
+         end else begin
+-          rdata_b_ext = {{24{data_rdata_i[7]}}, data_rdata_i[7:0]};
++          rdata_b_ext = {24'h00_0000, data_rdata_i[7:0]};
+         end
+       end
+ 

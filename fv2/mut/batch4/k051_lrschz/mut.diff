@@ -1,0 +1,11 @@
+--- a/rtl/ir_decoder.sv
++++ b/rtl/ir_decoder.sv
+@@ -110,7 +110,7 @@
+   // cheri_trsv_st (use the source registers as a capability, not just integer)
+   assign ir_dec_o.rs_cheri  = (opcode == OPCODE_JAL)  || (opcode == OPCODE_JALR) ||
+                               (opcode == OPCODE_LOAD) || (opcode == OPCODE_STORE) ||
+-                              (opcode == OPCODE_AMO)  ||  (|cheri_op);
++                              /* MUTANT KUDU-051: OPCODE_AMO dropped */ (|cheri_op);
+   assign ir_dec_o.cheri_op  = cheri_op;
+   assign ir_dec_o.is_brkpt  = brkpt_match_i; 
+ 

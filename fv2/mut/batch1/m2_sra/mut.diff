@@ -1,0 +1,11 @@
+--- a/rtl/rv32_alu.sv
++++ b/rtl/rv32_alu.sv
+@@ -182,7 +182,7 @@
+ 
+   end
+ 
+-  assign shift_arith  = (operator_i == ALU_SRA);
++  assign shift_arith  = 1'b0;
+ 
+   // shifter structure.
+   always_comb begin

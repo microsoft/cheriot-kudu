@@ -3,7 +3,10 @@
 # lacks from ibexspec.sv, so harness code can call them outside the spec
 # module. Usage: gen_ext_bounds.py > ext_bounds.sv
 import os, re, sys
-T=os.environ.get('SPEC_OUT','/home/scratch/fortress/kunyanliu/e2e_tools/upstream_spec/out')+'/'
+# Spec directory: SPEC_OUT, else $E2E_TOOLS/upstream_spec/out.
+_tools=os.environ.get('E2E_TOOLS') or os.environ.get('T')
+if 'SPEC_OUT' not in os.environ and not _tools: sys.exit('gen_ext_bounds.py: set SPEC_OUT or E2E_TOOLS')
+T=os.environ.get('SPEC_OUT', f'{_tools}/upstream_spec/out')+'/'
 src=open(T+'ibexspec.sv').read().split('\n')
 have=set(re.findall(r'^function automatic \S+(?: \[[^\]]*\])? (\w+)\(',open(T+'extracted.sv').read(),re.M))
 funcs={}; i=0

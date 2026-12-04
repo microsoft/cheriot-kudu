@@ -7,17 +7,17 @@
 #
 # Run from fv2/ (paths are relative to this script), e.g. with the JasperGold
 # project in scratch:
-#   source /home/scratch/fortress/kunyanliu/e2e_tools/env.sh
-#   cd fv2 && submit -i jg verify.tcl -proj $T/kudu_e2e/jgproject
+#   export E2E_TOOLS=<tools dir>; source fv2/spec_build/env.sh
+#   cd fv2 && submit -i jg verify.tcl -proj $E2E_TOOLS/kudu_e2e/jgproject
 #
-# Generated spec inputs come from $T (env.sh) or E2E_TOOLS.
+# Generated spec inputs come from $E2E_TOOLS (or $T), see spec_build/.
 
-if {[info exists ::env(T)]} {
-  set tools $::env(T)
-} elseif {[info exists ::env(E2E_TOOLS)]} {
+if {[info exists ::env(E2E_TOOLS)]} {
   set tools $::env(E2E_TOOLS)
+} elseif {[info exists ::env(T)]} {
+  set tools $::env(T)
 } else {
-  set tools /home/scratch/fortress/kunyanliu/e2e_tools
+  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, README.md 8.1)"
 }
 
 set fv2Root @FV2@

@@ -23,7 +23,25 @@ COMPRESSED_INSTRS=C_J C_JALR C_LW C_ADDIW C_LI C_ANDI C_BEQZ C_LD C_ILLEGAL C_AN
 					C_SWSP C_SRLI C_LDSP C_SD C_SRAI C_LUI C_OR C_SUBW C_CIncAddr4CSPN C_JR C_CJALR C_ADDI \
 					C_ADDW C_BNEZ C_ADDI16SP C_NOP C_CJAL C_SLLI C_CLCSP
 
+# VARIANT selects the spec build (README 4.4):
+#   base - default spec (E2E_IERR/E2E_DERR off)
+#   ierr - adds instruction-bus access faults: fetch_bus_err input port
+#          (spec/variants/ierr_main.patch applied to spec/main.sail)
+#   derr - ierr plus data-bus errors: data_rd_err/data_wr_err input ports
+#          (spec/variants/derr_riscv_mem.patch applied to sail-riscv riscv_mem.sail)
+VARIANT ?= base
+ifeq ($(filter $(VARIANT),base ierr derr),)
+$(error VARIANT must be base, ierr or derr)
+endif
+
+ifeq ($(VARIANT),base)
 SAIL_EXTRA_SRCS = $(abspath spec/main.sail)
+else
+SAIL_EXTRA_SRCS = $(abspath build/main_ierr.sail)
+endif
+ifeq ($(VARIANT),derr)
+SAIL_SRCS := $(subst $(SAIL_RISCV_MODEL_DIR)/riscv_mem.sail,$(abspath build/riscv_mem_derr.sail),$(SAIL_SRCS))
+endif
 
 SAIL_UNREACHABLE=translate lookup_TLB translate_tlb_miss translate_tlb_hit pt_walk
 SAIL_UNREACHABLE+=pmpReadCfgReg pmpReadAddrReg pmpWriteCfg pmpWriteCfgReg pmpWriteAddr pmpWriteAddrReg mseccfgWrite
@@ -43,12 +61,21 @@ SAIL_SV_FLAGS=-sv -sv-comb -sv-inregs -sv-outregs -sv-nostrings -sv-nopacked -sv
 	-sv-fun2wires __ReadRAM_Meta \
 	-sv-fun2wires mem_read_cap_revoked \
 	-sv-fun2wires match_reservation
+SAIL_SV_FLAGS_ierr = -sv-fun2wires 2:fetch_bus_err
+SAIL_SV_FLAGS_derr = $(SAIL_SV_FLAGS_ierr) -sv-fun2wires 2:data_rd_err -sv-fun2wires 2:data_wr_err
+SAIL_SV_FLAGS += $(SAIL_SV_FLAGS_$(VARIANT))
 
 .DEFAULT_GOAL := sv
 
 .PHONY: sv
 sv:
 	mkdir -p build
+ifneq ($(VARIANT),base)
+	patch -s -o build/main_ierr.sail spec/main.sail spec/variants/ierr_main.patch
+endif
+ifeq ($(VARIANT),derr)
+	patch -s -o build/riscv_mem_derr.sail $(SAIL_RISCV_MODEL_DIR)/riscv_mem.sail spec/variants/derr_riscv_mem.patch
+endif
 	cd build && $(SAIL) $(SAIL_SRCS) $(SAIL_EXTRA_SRCS) $(SAIL_SV_FLAGS) $(addprefix -sv_unreachable execute_,$(COMPRESSED_INSTRS)) -o ibexspec
 	python3 spec/fix_pmp_bug.py
 	python3 spec/unreachable_loc_info.py

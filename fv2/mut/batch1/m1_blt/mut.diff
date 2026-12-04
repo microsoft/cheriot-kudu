@@ -1,0 +1,11 @@
+--- a/rtl/branch_unit.sv
++++ b/rtl/branch_unit.sv
+@@ -45,7 +45,7 @@
+     b     = full_data2.d1[31:0];
+ 
+     beq_flag  = (a == b);
+-    blt_flag  = ($signed (a) < $signed(b));
++    blt_flag  = (a < b);
+     bltu_flag = (a < b);
+ 
+     func3     = ir_dec.insn[14:12];

@@ -182,6 +182,14 @@ Two consequences:
 
 ## 3. Limitations
 
+Decision (2026-12-02): the dcache stays outside the end-to-end proof; these
+block-level proofs are its verification (fv2/README.md §4.4). The e2e
+harness keeps DCacheEn = 0, so the gaps below are not closed by e2e either.
+
+- The consumers of forwarded data are not verified anywhere: the issuer's
+  RAW bypass from fwd_act_o/fwd_info_o and the operand selection in
+  alu_pipeline and mult_pipeline. These proofs stop at the ls_pipeline
+  outputs.
 - The Env_* assumptions are not yet discharged against the rest of the
   core. In particular, nothing proves at core level that flush only follows
   an LS error (Env_FlushErr); a candidate is an e2e property "flush implies

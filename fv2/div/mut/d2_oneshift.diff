@@ -1,0 +1,11 @@
+--- a/rtl/multdiv32.sv
++++ b/rtl/multdiv32.sv
+@@ -584,7 +584,7 @@
+   assign next_quotient  = is_greater_equal ? {1'b0, op_quotient_q} | {1'b0, one_shift} :
+                                              {1'b0, op_quotient_q};
+ 
+-  assign one_shift      = {31'b0, 1'b1} << div_counter_q;
++  assign one_shift      = {31'b0, 1'b1} << div_counter_d;
+ 
+   assign md_adder_ext     = $unsigned(alu_operand_a) + $unsigned(alu_operand_b);
+   assign md_adder_out     = md_adder_ext[32:1];

@@ -1,0 +1,11 @@
+--- a/rtl/cheri_alu.sv
++++ b/rtl/cheri_alu.sv
+@@ -90,7 +90,7 @@
+           cs2_bad_type   = cs1_fcap.perms[PERM_EX] ? ((cs2_fcap.addr[31:3]!=0) || (cs2_fcap.addr[2:0]==0)) :
+                                                    ((|cs2_fcap.addr[31:4]) || (cs2_fcap.addr[3:0] <= 8));
+           perm_vio       = ~cs2_fcap.valid | is_cap_sealed(cs1_fcap) | is_cap_sealed(cs2_fcap) |
+-                           ~cs2_fcap.perms[PERM_SE] | cs2_bad_type;
++                           cs2_bad_type;
+           bound_vio      = check_seal_bounds(cs2_fcap, chkaddr);
+           imd_fcap       = cs1_fcap;
+           imd_fcap.otype = cs2_fcap.addr[OTYPE_W-1:0];

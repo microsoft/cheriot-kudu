@@ -1,0 +1,11 @@
+--- a/rtl/cheri_pkg.sv
++++ b/rtl/cheri_pkg.sv
+@@ -1018,7 +1018,7 @@
+     end
+ 
+     top_vio   = (top_chkaddr  > top_bound) || ~top_size_ok;
+-    base_vio  = (base_chkaddr < base_bound);
++    base_vio  = (base_chkaddr <= base_bound);
+     top_equal = (top_chkaddr == top_bound);
+ 
+     result.bound = cheri_pmode & ~debug_mode & (top_vio | base_vio | (is_cap & top_equal));

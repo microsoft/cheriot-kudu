@@ -12,7 +12,10 @@
 
 set fv2Root [expr {[info exists ::env(FV2ROOT)] ? $::env(FV2ROOT) : [file dirname [file dirname [file normalize [info script]]]]}]
 set rtlRoot [file normalize $fv2Root/../rtl]
-# MDFILE overrides the divider RTL (mutation runs on a scratch copy).
+# MDFILE overrides the divider RTL (mutation runs on a scratch copy), e.g.
+#   patch -o <scratch dir>/md.sv ../rtl/multdiv32.sv div/mut/d1_divzero.diff
+#   MDFILE=<scratch dir>/md.sv DIVOUT=<scratch dir> submit ... div/divfv.tcl
+# Expected: Div_Result cex at depth 23 (d1_divzero) / 22 (d2_oneshift).
 set mdFile [expr {[info exists ::env(MDFILE)] ? $::env(MDFILE) : "$rtlRoot/multdiv32.sv"}]
 set D $::env(DIVOUT)
 set out [open $D/res.txt a]

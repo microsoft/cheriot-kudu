@@ -1,0 +1,48 @@
+--- a/rtl/fetch_fifo64.sv
++++ b/rtl/fetch_fifo64.sv
+@@ -258,26 +258,14 @@
+       out_valid_o = 2'b11;
+ 
+ 
+-      if (first_word_err) begin
+-        fetch_err   = 2'b11;   
+-        fetch_err2w = 2'b00;
+-      end else if (second_word_err && (instr_addr16 == 2'h3) && ~comp_flag[3]) begin
+-        //2nd word error and instr0 is 32-bit and stradles 1st/2nd word boundary
+-        fetch_err   = 2'b11;   
+-        fetch_err2w = 2'b01;
+-      end else if (second_word_err && (instr_addr16 == 2'h3)) begin
+-        fetch_err   = 2'b10;   
+-        fetch_err2w = 2'b00;
+-      end else if (second_word_err && (instr_addr16 == 2'h2) && (comp_flag[3:2] != 2'b11)) begin 
+-        fetch_err   = 2'b10;
+-        fetch_err2w = {comp_flag[2] & ~comp_flag[3], 1'b0};   // instr 1 stradding word boundary   
+-      end else if (second_word_err && (instr_addr16 == 2'h1) && ~comp_flag[1] && ~comp_flag[3]) begin
+-        fetch_err   = 2'b10;   
+-        fetch_err2w = 2'b10;   // instr 1 stradding word boundary   
+-      end else begin
+-        fetch_err   = 2'b00;
+-        fetch_err2w = 2'b00;  
+-      end
++      // MUTANT KUDU-013: pre-e79286b error selection
++      fetch_err2w = 2'b00;
++      if (first_word_err) 
++        fetch_err  = 2'b11;
++      else if (second_word_err && (instr_addr16 == 2'h3) && ~comp_flag[3])
++        fetch_err = 2'b01;   // 32-bit instruction stradles word boundary
++      else
++        fetch_err = 2'b00;
+     end else begin
+       out_valid_o = 2'b00;
+       fetch_err   = 2'b00;
+--- a/rtl/issuer.sv
++++ b/rtl/issuer.sv
+@@ -1022,7 +1022,7 @@
+         csr_exc_info_o.clrtag = 1'b1; 
+       end else if (ir0_dec.errs.fetch_err) begin 
+         csr_exc_info_o.mcause = EXC_CAUSE_INSTR_ACCESS_FAULT;
+-        csr_exc_info_o.mtval  = ir0_dec.ferr2w ? ir0_dec.pc + 2 : ir0_dec.pc;
++        csr_exc_info_o.mtval  = ir0_dec.pc;   // MUTANT KUDU-013
+       end else if (ir0_dec.errs.illegal_insn | ir0_dec.errs.illegal_c_insn | ir0_mode_err) begin
+         csr_exc_info_o.mcause = EXC_CAUSE_ILLEGAL_INSN;
+         csr_exc_info_o.mtval  = cheri_pmode ? 32'h0 :

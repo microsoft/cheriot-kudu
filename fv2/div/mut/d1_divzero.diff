@@ -1,0 +1,11 @@
+--- a/rtl/multdiv32.sv
++++ b/rtl/multdiv32.sv
+@@ -651,7 +651,7 @@
+     end
+   end
+ 
+-  assign div_change_sign = (div_sign_a ^ div_sign_b) & ~div_by_zero_q;
++  assign div_change_sign = (div_sign_a ^ div_sign_b);
+   assign rem_change_sign = div_sign_a;
+ 
+ 

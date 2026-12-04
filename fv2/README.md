@@ -6,21 +6,23 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). In progress: instruction-bus errors (E2E_IERR, §4.4), which replace Env_NoInstrErr. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. In progress: instruction-bus errors (E2E_IERR, §4.4), which replace Env_NoInstrErr. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
 or of fv/ (the per-module and fcov FV flows, see fv/README.md).
 
 ## 1. Toolchain
 
-Built outside the repo under /home/scratch/fortress/kunyanliu/e2e_tools
-($T). Source $T/env.sh first.
+Built outside the repo in a tools directory $E2E_TOOLS (also exported as
+$T) by spec_build/setup_tools.sh, at the versions pinned in spec_build/
+(§8.1). Run export E2E_TOOLS=<dir>; source fv2/spec_build/env.sh first.
 
 | Tool | Version | Use |
 |---|---|---|
-| lowRISC Sail fork (lowrisc branch, 3f317060, plus a local -sv_unroll_loops option) | 0.17.1, OCaml 4.14.2, $T/opam | Sail -> combinational SV (-sv-fun2wires etc.) |
-| cheriot-sail (kudu-fv branch, see below) | $T/upstream_spec/cheriot-sail | the spec |
-| psgen (2d0c1e06) | $T/bin/psgen | proof-script -> SVA/Tcl generator |
-| z3 | 4.13.0 | Sail constant folding |
+| Sail: rems-project/sail 59304f91 + patches/sail/sail-upstream.diff (identical to lowRISC's lowrisc branch 3f317060 plus a -sv_unroll_loops option) | 0.17.1, OCaml 4.14.2, $E2E_TOOLS/opam | Sail -> combinational SV (-sv-fun2wires etc.) |
+| cheriot-sail (kudu-fv branch, see below) | ab61987, $E2E_TOOLS/upstream_spec/cheriot-sail | the spec |
+| z3 (z3-solver wheel) | 4.13.0, $E2E_TOOLS/pyenv | Sail constant folding |
+| pyslang | 11.0.0, $E2E_TOOLS/pyenv | licence-free elaboration check (flow/check_pyslang.py) |
 | JasperGold | jasper_2024.03, via submit -i -q interactive (§8) | proofs |
+| Conformal LEC | 21.20-a104 | multiplier equivalence (multiply lemma, §4.4) |
 
 Loop unrolling (found 2026-11-26, when B came into scope): the SV backend
 unrolls every Sail loop a fixed number of times (sail_plugin_sv.ml,
@@ -28,9 +30,9 @@ unroll_loops = Some 4, i.e. 5 iterations) and ends the unrolled copy in a
 match failure, so a loop that runs longer sets sail_reached_unreachable.
 Spec_NoIntErr catches this (it failed on CLMUL and CLZ, whose loops run 32
 times), so no earlier result is affected: every earlier in-scope loop ran
-at most 5 times. Fix: a local -sv_unroll_loops <n> option in the Sail fork
-(default 4, uncommitted diff in $T/src/sail, rebuilt with $T/step_sail.sh),
-and the spec build passes -sv-unroll-loops 32 (upstream_spec/build/Makefile);
+at most 5 times. Fix: a -sv_unroll_loops <n> option added to Sail
+(default 4; part of patches/sail/sail-upstream.diff), and the spec build
+passes -sv-unroll-loops 32 (spec_build/Makefile);
 the longest in-scope loop runs 32 times. Spec_NoIntErr stays the guard.
 
 Rotates (found 2026-11-26, Cmt_Wr / Reg_Cont cex on ROR x5, x15, x13 with
@@ -47,11 +49,13 @@ ibexspec.sv and both feed these stubs; the earlier callers (SLL/SRL/SRA,
 Zba, Zbs) pass canonical operands, so no earlier result is affected.
 
 The golden model is CHERIoT-Platform cheriot-sail (dii-read-from-file branch)
-with lowRISC's FV-enabling changes ported onto it: branch kudu-fv in
-$T/upstream_spec/cheriot-sail, sail-riscv submodule branch kudu-fv. Rebuild
-with $T/upstream_spec/build_spec.sh (§8.1); the outputs go to $T/upstream_spec/out
+with lowRISC's FV-enabling changes ported onto it: branch kudu-fv of
+https://github.com/kunyanliu/cheriot-sail (cloned into
+$E2E_TOOLS/upstream_spec/cheriot-sail), sail-riscv submodule branch kudu-fv of
+https://github.com/kunyanliu/sail-riscv. Rebuild with
+spec_build/build_spec.sh (§8.1); the outputs go to $E2E_TOOLS/upstream_spec/out
 (ibexspec.sv, module sail_ibexspec, about 3.8 MB), and verify.tcl reads them
-from there unless $E2E_SPEC_BLD is set. $T/upstream_spec/REPORT.md
+from there unless $E2E_SPEC_BLD is set. spec_build/PORT_REPORT.md
 documents the port in full. The model has RV32 + C + M + A (LR.W/SC.W/AMO*.W,
 added 2026-11-26) + B (Zba/Zbb/Zbc/Zbs) + Zicsr + CHERIoT.
 
@@ -93,10 +97,11 @@ None at present. The U-mode WFI trap that was listed here is fixed (§1.1, sail-
 
 Every change made to the reference relative to upstream CHERIoT-Platform
 cheriot-sail (dii-read-from-file, base 1765879) and its sail-riscv submodule
-(base 122bcb8). The Sail repos are the kudu-fv branches in
-$T/upstream_spec/cheriot-sail (top) and its sail-riscv submodule; the build
-directory $T/upstream_spec/build is not under git. $T/upstream_spec/REPORT.md
-has the per-step detail of the FV port. §1.1 and §1.2 are the
+(base 122bcb8). The Sail repos are the kudu-fv branches of
+github.com/kunyanliu/cheriot-sail (top) and github.com/kunyanliu/sail-riscv
+(submodule), cloned in $E2E_TOOLS/upstream_spec/cheriot-sail; the build
+inputs are fv2/spec_build/ (Makefile, Sources.mk, spec/).
+spec_build/PORT_REPORT.md has the per-step detail of the FV port. §1.1 and §1.2 are the
 behaviour-level views of the same changes.
 
 **a. FV port (makes the model provable; intended to keep upstream behaviour)**
@@ -106,6 +111,7 @@ behaviour-level views of the same changes.
 | cheriot-sail 2e72030 | Port of lowRISC 4ee9a6c "Prepare for FV": removes the effective-address/VM paths and the revocation memory model (mem_read_cap_revoked becomes a port), turns the CHERI compressed instructions into decompress clauses, StoreCapImm uses the lowRISC version, and drops the DII-only rvfi_read65/rvfi_write65. x16-x31 stay; rC and wC_bits keep upstream's RV32E check (Error_not_rv32e_register), hoisted out of wC because wC becomes SV wires. |
 | cheriot-sail ca0079c | Port of lowRISC cd5f3d3 "Never throw an exception": check_mtcc_for_fetch_exception no longer calls not_implemented when MTCC itself fails the fetch checks; it sets spec_mtcc_unrecoverable and takes the CHERI fetch exception. The harness does not count the flag as a spec error (int_err_o): a tagged, executable MTCC with an out-of-bounds address is reachable by software. |
 | cheriot-sail 87ba739 | Points the sail-riscv submodule at the local kudu-fv branch. |
+| cheriot-sail ab61987 | Points the sail-riscv submodule at github.com/kunyanliu/sail-riscv kudu-fv (2026-12-03, no spec change). |
 | sail-riscv b0589c3 | Squash of kudu-fv-steps: lowRISC sail-riscv 5fca3f9 (all FV-enabling changes: aligned-word memory with byte enables, split-access mtval, decompress+execute, C_ILLEGAL to ILLEGAL, CSR rs1 read only on write, no strings/VEXT/MMIO, PMP unreachable) with the 15 Ibex-behaviour commits reverted, and the CHERIoT semantics re-applied: MIE-gated dispatchInterrupt, MPP and mtvec reset values, RV32E check in rX/wX_bits, read_mcycle_value, misa, no mconfigptr, no A extension. Also restores Zba/Zbb/Zbc/Zbs/Zbkb/Zbkx, FENCE_TSO and SRET (illegal); keeps the __ReadRAM_Meta/__WriteRAM_Meta calls (FV tag ports); removes RV64-only compressed instructions and satp; adds register spec_trap (set by trap_handler). |
 
 **b. Behaviour changes to the Sail source (see §1.1)**
@@ -127,7 +133,7 @@ behaviour-level views of the same changes.
 
 Not yet changed in the Sail source (§1.2): none.
 
-**c. Spec build directory ($T/upstream_spec/build)**
+**c. Spec build inputs (fv2/spec_build)**
 
 A copy of cheriot-ibex dv/formal's Makefile, Sources.mk and spec/*.py.
 
@@ -142,6 +148,11 @@ A copy of cheriot-ibex dv/formal's Makefile, Sources.mk and spec/*.py.
   spec_internal_error / spec_not_implemented outputs; main clears the four
   spec_* flags (including spec_trap and spec_mtcc_unrecoverable) at the start
   of each step.
+- spec/variants/: ierr_main.patch (spec/main.sail with the instruction
+  fetch error as the free fun2wires input fetch_bus_err; the ierr and derr
+  builds) and derr_riscv_mem.patch (sail-riscv riscv_mem.sail with the
+  data_rd_err/data_wr_err inputs; derr only). The Makefile applies them for
+  VARIANT=ierr/derr.
 - The post-processing scripts (fix_pmp_bug.py, unreachable_loc_info.py,
   extract_funcs.py, cull_funcs.py) are unchanged from cheriot-ibex.
 
@@ -233,7 +244,7 @@ main_result/exception). The entry advances with Kudu's own sbd_fifo
 pointers and is cleared by cmt_flush, so it needs no separate pipeline
 model.
 
-Checks, one psgen/SVA group per instruction class:
+Checks, one SVA group per instruction class:
 
 | Check | When | Compared |
 |---|---|---|
@@ -302,6 +313,22 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 - dcache off: the harness builds kudu_top with a local copy of KuduCfg1
   with DCacheEn = 0 (cpuctrl.dcache_en then reads 0). This is a harness
   config, not an RTL change. It stays off for the whole e2e proof.
+  Decision (2026-12-02): the dcache stays outside the e2e proof and is
+  verified separately by the block-level proofs in dcache/ (dcache/README.md):
+  dcfv (forwarded load data equal memory), lspfv/lspeq (with the cache on,
+  ls_pipeline issues the same bus requests and commits the same results;
+  forwarding is never stale; OBI stability). Bringing it into e2e was
+  estimated at 1-2 weeks, mostly new stage-2 register-correspondence helpers
+  for LS forwarding (Group H assumes none), plus a tie between the forwarded
+  value and the later bus response, and an expected 1.5-2x L0 run time.
+  What this split leaves unverified:
+  - the consumer side of LS forwarding: the issuer's RAW bypass from
+    fwd_act/fwd_info and the operand selection in alu_pipeline and
+    mult_pipeline (never exercised with DCacheEn = 0);
+  - the block proofs' Env_* assumptions are not discharged against the core,
+    in particular Env_FlushErr (flush only after a committed LS error), the
+    AMO/complex issue rules and the one-outstanding-request protocol;
+  - cpuctrl.dcache_en writes (cpuctrl is out of scope, see §6.1).
 - Memory responses (check/top.sv, as fv/fv_fcov_env.sv): a grant only
   answers a pending request (Env_InstrGntReq, Env_DataGntReq); a fetch
   request is granted within 0-3 cycles (Env_InstrGntWithin) and a data
@@ -318,14 +345,26 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   overflow; Inv_Q_* bound the ages when *_RSP_MAX > 1. The defaults give
   exactly the old timing (stage-1 A/B: same depths, same runtime). Stage-2
   L1 (fetch group) step-passes at IRSP=DRSP=1, 2 and 3 with no runtime
-  increase; the full stage 2 at 2-cycle responses is in progress, and the
+  increase. The full stage 2 (with E2E_IERR) is closed at IRSP=DRSP=2 and
+  re-confirmed at 1 (2026-12-02, rounds ck2/ck1 plus 120 min reruns of
+  the slow Inv_F_LsqTrap/LsqCause entries); L0 runs 15-50% slower at 2.
+  It is also closed at DGNT_MAX=2 (data grant within 0-2, IRSP=DRSP=1,
+  with E2E_IERR; 2026-12-03, round dg2): L0 867, L1 46 and L2 6
+  properties step-pass, base and s1a give no cex, and the slowest L0
+  entry takes 2678 s against 2770 s at DGNT_MAX=1 (no slowdown).
+  A 2-cycle response needs these helpers (check/inv.sv), because the
+  step's free state otherwise holds unreachable values: Inv_D_RspCur
+  (while a data response is due, lsq_rsp_ent_q equals lsq_cur_q),
+  Inv_D_RspIdx / Inv_D_RspIdxMis (its split index), Inv_F_LsqNoBerr /
+  Inv_F_NoBerr (without E2E_DERR no follower entry holds a bus error)
+  and Inv_F_NoRvk (without E2E_REVOKE fol_rvk is 0). The
   Live_* bounds (§5.3) are not yet derived from the defines. The optional +define+E2E_ZERO_WAIT variant grants
   every request at once (Env_InstrGntNow, Env_DataGntNow), for deeper BMC.
 - Data-bus errors: by default none (Env_NoDataErr, data_err_i = 0), so
   load/store access faults from the bus (mcause 5/7) are not exercised.
   CHERI and misalignment faults, which Kudu raises itself, are in scope.
   With E2E_DERR=1 (2026-11-30, bounded checking only; implies E2E_IERR) the
-  spec is built from $T/upstream_spec/build_derr (out_derr), where every
+  spec is built with build_spec.sh derr (out_derr), where every
   data word access first asks the new functions data_rd_err/data_wr_err
   (fun2wires, slot 0 = first word, slot 1 = second word; an AMO reads with
   rd slot 0 and writes with wr slot 0) and raises a load or store/AMO
@@ -346,7 +385,7 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 - Instruction-bus errors: by default excluded (Env_NoInstrErr,
   instr_err_i = 0). With E2E_IERR=1 in the environment of the flow scripts
   (in progress, 2026-11-29) the assumption is dropped: the spec is built
-  from $T/upstream_spec/build_ierr (out_ierr), whose altFetch asks the new
+  with build_spec.sh ierr (out_ierr), whose altFetch asks the new
   function fetch_bus_err (fun2wires, slot 0 = PC, slot 1 = PC + 2) and
   returns E_Fetch_Access_Fault with mtval = the faulting parcel's address;
   the harness answers it from Kudu's issued fetch_err/ferr2w flags, and
@@ -454,8 +493,9 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   (K2) div/udiv_z3.py (z3) proves f_udiv equals unsigned / and % for all
   32-bit inputs (loop invariant per step plus uniqueness of div/mod), and
   f_rdiv equals the RISC-V M DIV/DIVU/REM/REMU semantics, including a zero
-  divisor and INT_MIN / -1. Runs: /home/scratch/fortress/kunyanliu/divpf
-  (jg5_*, mut/). S: by inspection of the generated spec: operands are
+  divisor and INT_MIN / -1. Rerun with div/divfv.tcl (and
+  python3 div/udiv_z3.py, in $E2E_TOOLS/pyenv); the mutants are
+  div/mut/d1_divzero.diff and d2_oneshift.diff (divfv.tcl header). S: by inspection of the generated spec: operands are
   sign/zero-extended to 128 bits; DIV gives -1 on a zero divisor, else the
   truncating quotient, clamped to xlen_min_signed when signed and above
   xlen_max_signed; REM gives the dividend on a zero divisor, else the
@@ -472,15 +512,15 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   the recorded wX when the mirrored inputs, operator and signed mode match
   the recorded ones. It composes (K) and (S), both proven formally:
   K: Conformal LEC proves the signed_mult_33x33_wallace tree equal to a*b
-  for all inputs (kudu_e2e/mullec2_*, 66/66 Equivalent in each of four
+  for all inputs (fv2/mult: run_mult.sh lec, 66/66 Equivalent in each of four
   variants: b[32] = 0 and b[32] = 1 cover all inputs; a mutated compressor
-  gives 64/66 Non-equivalent). Jasper proves the plStageNum = 5 pipeline gives
+  gives 64/66 Non-equivalent, run_mult.sh lecmut). Jasper proves the plStageNum = 5 pipeline gives
   product == $past(a*b) after an enable and holds it otherwise
-  (kudu_e2e/mulpipe_*: P_Pipe, P_MulProd, P_Hold). mult_result_o selects
+  (fv2/mult: run_mult.sh mulpipe; P_Pipe, P_MulProd, P_Hold). mult_result_o selects
   [31:0] or [63:32] by the mult_op latched on enable.
   S: Jasper proves the 256-bit product in the generated execute_MUL equals
   the 66-bit signed product of the 33-bit sign/zero-extended operands
-  (kudu_e2e/mulnarrow_*, P_eq). By inspection, execute_MUL extends each
+  (fv2/mult: run_mult.sh mulnarrow, P_eq; spec_mul_check.sh ties its narrowed spec to the build). By inspection, execute_MUL extends each
   operand by signed_rs1/rs2 and takes bits [31:0] or [63:32] for wX.
   Without the lemma, MulIss_C[1-4] timed out (40 min) even with K assumed
   (Ext_K_MulProd/Hold in check/inv.sv, now opt-in with E2E_MULPROD), with
@@ -607,15 +647,15 @@ Stage-2 status (2026-11-24): the induction step and base case hold for all
 
 ### 5.2 Mutation testing (2026-11-25)
 
-Eight one-line RTL mutants (full rtl copies in
-$T/kudu_e2e/mut_20261124_221849/m*/, each with a mut.diff) were run through
+Eight one-line RTL mutants (fv2/mut/batch1/m*/mut.diff; rerun any mutant
+with fv2/mut/run_mutant.sh, see fv2/mut/README.md) were run through
 the harness unchanged. A mutant counts as caught when any property the
 stage-2 proof relies on gets a counterexample.
 
-- Pass 1, mutrun.tcl: from-reset BMC of the 95 non-Inv asserts, trace length
+- Pass 1, fv2/mut/tcl/bmc12.tcl: from-reset BMC of the 95 non-Inv asserts, trace length
   12, 20 min per mutant. In that time the BMC reaches only depth 8-9 (the
   first retirement needs depth 6-7), so it sees one or two instructions.
-- Pass 2, steprun*.tcl: the stage-2 induction step (§5.1, L0 form: free
+- Pass 2, fv2/mut/tcl/step12.tcl (E2E_MUT_TAG=step|step3|step4): the stage-2 induction step (§5.1, L0 form: free
   state, every property assumed for 2 cycles, checked at length 3) on the
   properties relevant to each BMC escapee. Every property that fails there
   step-passes on the real RTL in round 7, so the failure is due to the
@@ -644,7 +684,7 @@ stage-2 proof relies on gets a counterexample.
 - CSR_Post_* do not see m6: they check CSR instructions only. MRET's mstatus
   update is checked at the serialised point (Special_Post_*).
 
-Batch 2 (CHERI checks, decoder, LSU byte enables, interrupts), same method;
+Batch 2 (CHERI checks, decoder, LSU byte enables, interrupts; fv2/mut/batch2), same method;
 8 of 8 caught. Every step counterexample is on a property that step-passes on
 the unmutated RTL (round 7).
 
@@ -660,14 +700,14 @@ the unmutated RTL (round 7).
 | n8_irqprio | external interrupt loses priority to software | Step: Special_Post_Mcause |
 
 Fetch mutant (2026-11-25, after the §4.4 fetch fix;
-$T/kudu_e2e/fchmut1_20261125_190513). Before the fix this mutant could not
+fv2/mut/fetch/f1_lane, template fetch_bmc). Before the fix this mutant could not
 have been caught: Sail decoded whatever bits Kudu issued.
 
 | Mutant | Bug | Caught by |
 |---|---|---|
 | f1_lane | fetch_fifo64 slot 1, pc[2:1] == 1, 32-bit insn takes rdata128[95:64] instead of [79:48] | BMC: Fetch_Iss1 (depth 7), Fetch_Iss0 (8), Inv_G_FS0D[0] (7) |
 
-Batch 3 (2026-11-29, $T/kudu_e2e/mut3_20261129_153555): the RTL fixes of
+Batch 3 (2026-11-29, fv2/mut/batch3; templates actdorm, bmc2, deep; k013 rerun with E2E_IERR=1): the RTL fixes of
 five real Kudu bugs reversed in RTL copies. Each mutant also has an
 activation cover Act_<name> (the mutated logic produces a different value)
 and its negation Dorm_<name>; a mutant whose Dorm_ step-passes cannot be
@@ -686,7 +726,7 @@ later.
 
 k001 is the only mutant still dormant; it marks a scope limit (CSR whitelist), not a missing check (§6.1).
 
-Batch 4 (2026-11-30, $T/kudu_e2e/mut4_20261130_093636): four more reversed Kudu fixes, each of
+Batch 4 (2026-11-30, fv2/mut/batch4, with orig/ the unmutated baseline; templates actdorm, derr_bmc, derr_focus, derr_from, rvk_bmc, rvk_from): four more reversed Kudu fixes, each of
 which needs an event the default environment excludes. They were run three
 ways: as-is (default build, BMC + step), under E2E_DERR or E2E_REVOKE
 (§4.4), and as a deep hunt. From-reset BMC on this harness reaches only
@@ -705,8 +745,8 @@ a mutant counts as caught only when the baseline finds no cex.
 | k051_lrschz | KUDU-051: LR/SC/AMO not stalled on a pending revocation tag clear (OPCODE_AMO dropped from rs_cheri) | see note | E2E_REVOKE, from a revoked-CLC hazard cover: Reg_Cont0/1_Rs1/Rs2 (17 cycles; SC.W issued while the CLC's tag clear is pending) | NCEX 0 in 45 min (mutant: first cex at 11 min) |
 | k052_mismtval | KUDU-052 analogue (pre-a6e599e): when a misaligned access's second half is granted with the first word's response, addr_last latches the first word's address, so a second-word bus error reports the wrong mtval | Not caught: Act_ covered at 7 cycles, but BMC (NCEX 0) and the partial step run (job timed out; no cex) find nothing; the wrong address is harmless unless the second word errs | E2E_DERR: Special_Post_Mtval (11 cycles), Special_State_Mtval | NCEX 0 in 44 min (mutant: first cex in 11 s) |
 
-- k051 as-is (default build, mut4_.../runA2): BMC NCEX 0 (Act_ covered
-  at 5 cycles); step: Dorm_ cex plus 16 step cex at length 3 (Cmt_Wr[0/1],
+- k051 as-is (default build, run_mutant.sh with E2E_MUT_DORM_FIRST=1): BMC NCEX 0 (Act_ covered
+  at 5 cycles); step: Dorm_ cex plus 15 other step cex at length 3 (Cmt_Wr[0/1],
   Mem_GoReq/GoSplit/Kind/IsCap/Idx/Addr/StoreBe/StoreData/CapStore*), the
   rest step-pass. Without E2E_REVOKE tsmap_rdata_i = 0 and no tag is ever
   cleared, so the missing stall is architecturally harmless; the step cex
@@ -904,7 +944,7 @@ Configuration and scope:
 | Limitation | Assumption / where | Consequence | Status |
 |---|---|---|---|
 | CHERIoT mode only | Env_Pmode (top.sv) | the RV32-compatible mode (cheri_pmode_i = 0) is not verified | open |
-| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x/2/3, the dcache and the DesignWare multiplier are not verified | open (dcache: review 1 gap 5) |
+| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x/2/3, the dcache and the DesignWare multiplier are not verified end to end | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
 | No debug | Env_NoDebugReq; Scope_NoBrkpt | debug mode, dret, dcsr/dpc, triggers not verified | by decision 2026-11-18 |
 | CSR scope | Env_InsnScope (insn_in_scope) | mtvec/mepc accesses (a known Kudu/Sail divergence), mip, mstatush, counters (KUDU-019 sits here), trigger/debug/PMP CSRs, cpuctrl, and the unknown-CSR trap are not verified; the spec gets mcycle = 0, mcounteren = 0 | open |
 | Wrong-path pruning | Env_InsnScope applies to every valid IR entry, including entries later flushed | wrong-path side effects of an out-of-scope CSR instruction are not explored | open (review 2 gap 5) |
@@ -917,7 +957,7 @@ Environment:
 
 | Limitation | Assumption / where | Consequence | Status |
 |---|---|---|---|
-| Bus timing | Env_*GntReq/GntWithin/Rsp (top.sv) | only 0-3 (fetch) / 0-1 (data) grant delay and a response exactly one cycle after the grant; variable response latency is not explored | open (review 1 gap 2) |
+| Bus timing | Env_*GntReq/GntWithin/Rsp (top.sv), bounds E2E_*GNT_MAX/E2E_*RSP_MAX | each proof covers one fixed set of bounds; grant delay is 0-3 (fetch) and 0-1 (data, default) and the response comes 1..*RSP_MAX cycles after the grant. Stage 2 is closed at RSP=1 and 2 and at DGNT_MAX=2; stage 3 has been run only at the defaults; longer delays are unexplored | partly closed (review 1 gap 2) |
 | No data-bus errors | Env_NoDataErr (default build) | load/store/AMO bus access faults are not verified by stages 1-3 | E2E_DERR model (§4.4), bounded checking only |
 | No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified | being removed: E2E_IERR (§4.4) |
 | Deterministic fetch errors | fch_e frozen per word (fetch.sv, E2E_IERR) | a transient error (fails once, then succeeds) is not explored | open |
@@ -953,66 +993,130 @@ Lemmas and proof method:
 | fv2/fv_review_*.md | external reviews of the proof and their action items |
 | fv2/check/ | harness: top wrapper, abstraction, follower, checks; inv.sv holds the stage-2 invariants; fetch.sv is the instruction-fetch consistency check (§4.4); live.sv the stage-3 liveness properties (only with +define+E2E_LIVE, §5.3) |
 | fv2/spec/ | spec_api wrapper adapted from Ibex, native-function stubs, CHERI helpers |
-| fv2/div/ | block-level divider proof (divfv.sv/.tcl, udiv_z3.py) |
+| fv2/div/ | block-level divider proof (divfv.sv/.tcl, udiv_z3.py, mut/*.diff) |
+| fv2/mult/ | multiplier lemma proofs (Conformal LEC + Jasper), run_mult.sh, spec_mul_check.sh |
+| fv2/mut/ | mutation batches (§5.2): mut.diff + mut.tcl per mutant, tcl/ templates, run_mutant.sh |
 | fv2/verify.tcl | interactive JasperGold set-up (analyze + elaborate only) |
 | fv2/flow/ | batch run templates and scripts for stages 1, 2 and 3 (§8) |
-| fv2/spec_build/ | everything needed to regenerate the spec: build script, Makefile, post-processing scripts, main.sail, the fork diffs and the toolchain scripts (§8.1) |
-| $T/kudu_e2e/ | JG run directories (scratch), STATE.md run log |
-| $T/upstream_spec/ | Sail fork working copies and the generated spec (out/) |
+| fv2/spec_build/ | everything needed to rebuild the tools and the spec: setup_tools.sh, build_spec.sh, env.sh, versions.sh, toolchain/ (opam switch, Python requirements), Makefile, variant patches, spec_sha256.txt, fallback fork diffs (§8.1) |
+| $E2E_TOOLS/ | tools directory built by setup_tools.sh (opam, Sail, pyenv), not in the repo |
+| $E2E_TOOLS/upstream_spec/ | spec fork clones and the generated spec (out/, out_ierr/, out_derr/) |
+| $E2E_TOOLS/kudu_e2e/ | JG run directories (scratch), STATE.md run log |
 
 ## 8. Running the flow
 
 All commands run from a login shell on the LSF cluster. Jasper licences are
 scarce: run at most 4 Jasper jobs at a time. Each job needs about 64-110 GB (r10 l0s0 peaked at 107 GB).
 
-### 8.1 Toolchain and spec (only when the spec or Sail changes)
+### 8.1 Toolchain and spec
 
-The tools live in $T = /home/scratch/fortress/kunyanliu/e2e_tools. To
-recreate them elsewhere, set T and use the scripts in spec_build/toolchain/:
+Everything the flow needs outside this repository lives in one tools
+directory, $E2E_TOOLS (any scratch path; ours is
+/home/scratch/fortress/kunyanliu/e2e_tools). It is rebuilt from public
+sources at pinned versions and checked against committed hashes. No local
+or lowRISC repository is used.
 
-1. Clone lowRISC sail (https://github.com/lowrisc/sail.git) at the commit
-   in spec_build/patches/BASE.txt into $T/src/sail and apply
-   patches/sail/sail_plugin_sv_unroll.diff.
-2. step_opam.sh: opam root, the sail switch (OCaml 4.14.2) and sail's
-   dependencies.
-3. step_sail.sh: make sail + make install (a release build; a dune dev
-   build makes the SV plugin fail to load with an interface mismatch).
-4. env.sh (toolchain) sets PATH, OPAM* and SAIL_DIR; source it before any
-   step below. step_sv.sh is the original cheriot-ibex spec build
-   ($T/ibex_formal), kept for reference only.
+| What | Pinned in | Version |
+|---|---|---|
+| opam | spec_build/versions.sh | 2.2.1 static binary, sha256 checked |
+| OCaml switch "sail" | spec_build/toolchain/sail.opam-switch | OCaml 4.14.2 and every package at its exported version |
+| Sail compiler | versions.sh, patches/sail/sail-upstream.diff | rems-project/sail 59304f91 plus lowRISC's SV backend commits 1be9491d and 3f317060 and the -sv_unroll_loops option |
+| Spec sources | versions.sh | github.com/kunyanliu/cheriot-sail kudu-fv ab61987, submodule github.com/kunyanliu/sail-riscv kudu-fv 9b8c527 |
+| z3, pyslang | spec_build/toolchain/requirements.txt, versions.sh (pip) | z3-solver 4.13.0.0 (provides bin/z3 and the z3 module for div/udiv_z3.py), pyslang 11.0.0, wheels only |
+| Generated spec | spec_build/spec_sha256.txt | sha256 of every output file of each variant and of the Sail SV library |
+| Licensed tools (not installed) | versions.sh | JasperGold 2024.03, Conformal LEC 21.20-a104 |
 
-The spec sources are two forks, kept as squashed diffs against the bases
-recorded in spec_build/patches/BASE.txt (which also lists the fork commits):
-
-```
-F=$T/upstream_spec
-git clone https://github.com/lowrisc/cheriot-sail.git $F/cheriot-sail
-cd $F/cheriot-sail && git checkout <cheriot-sail base> && git submodule update --init sail-riscv
-git apply --binary fv2/spec_build/patches/cheriot-sail.diff
-git -C sail-riscv apply --binary fv2/spec_build/patches/sail-riscv.diff
-```
-
-Then copy spec_build/{Makefile,Sources.mk,spec/} to $F/build/ and
-spec_build/{build_spec.sh,env.sh} to $F/, and build the spec on the farm
-(a few minutes; the post-processing peaks at several GB):
+Set it up once on a farm host (about 20 minutes, mostly OCaml packages and
+Sail; build_spec.sh then takes about 2 minutes).
+It needs git, curl, patch, make, gcc, the gmp and zlib headers, and
+Python 3.9 or later (python3, or set E2E_PYTHON):
 
 ```
-submit -i -m 24 $F/build_spec.sh
+export E2E_TOOLS=/home/scratch/fortress/<user>/e2e_tools
+cd fv2
+submit -i -m 16 -t 240 spec_build/setup_tools.sh
+submit -i -m 24 spec_build/build_spec.sh           # base, ierr and derr
+spec_build/build_spec.sh --check                   # light: re-hash installed outputs
 ```
 
-The outputs (ibexspec.sv, sail_genlib_ibexspec.sv, extracted.sv, VERSION)
-go to $F/out/, where verify.tcl and the run templates read them.
-flow/check_pyslang.py is a licence-free parse/elaboration check of the whole
-harness and spec. It loads pyslang from /home/scratch/fortress/kunyanliu/pylib_pyslang
-(reinstall with `python3 -m pip install --target <that dir> pyslang` if missing)
-and must run on the farm with the 3.9 interpreter:
-`submit -i -m 16 /home/noncad/python/3.9.2/bin/python3 flow/check_pyslang.py`
-(from fv2/; prints PYSLANG_RESULT: PASS).
+setup_tools.sh skips each step whose result already exists, so it can be
+rerun after a failure. It does the following:
+- Downloads opam and checks its hash.
+- Clones Sail and applies the patch.
+- Creates the switch and imports the package list.
+- Builds Sail with make sail and make install. This must be a release
+  build: a dune dev build makes the SV plugin fail to load with an
+  interface mismatch.
+- Creates $E2E_TOOLS/pyenv.
+- Clones the spec forks and fails unless both are at the pinned commits.
+
+build_spec.sh builds each variant in a fresh work directory under
+$E2E_TOOLS/upstream_spec:
+- base: the default spec.
+- ierr: instruction-bus errors, with fetch_bus_err as a free wire.
+- derr: also data-bus errors (data_rd_err/data_wr_err), using
+  spec/variants/derr_riscv_mem.patch.
+
+It uses spec_build/Makefile VARIANT=<v> and compares the outputs with
+spec_sha256.txt. A matching variant is installed into out/, out_ierr/ or
+out_derr/, where verify.tcl and the templates read it. An identical
+existing install is left alone. A mismatch is an error and is not
+installed; the work directory is kept for inspection.
+
+After an intended change to the spec, rebuild with E2E_SPEC_UPDATE=1 and
+commit the new spec_sha256.txt with the change. To replace a differing
+install, use E2E_SPEC_FORCE=1; the old install is renamed
+<dir>.bak_<time>.
+
+Clean-room check (2026-12-03): with an empty E2E_TOOLS, PATH reduced to
+/usr/local/bin:/usr/bin:/bin and no opam or Sail variables set,
+setup_tools.sh and build_spec.sh on a RHEL 8 farm host (gcc 8.5, Python
+3.9.2) reproduced all 11 hashed files, and check_pyslang.py passed. The
+Python packages are installed as wheels only (pip pinned in versions.sh),
+so no C++ compiler is needed.
+
+spec_build/env.sh is the only environment file. With E2E_TOOLS set, it:
+- Exports T and F (=$E2E_TOOLS/upstream_spec) for the older notes.
+- Sets OPAMROOT and the sail switch.
+- Puts $E2E_TOOLS/bin and pyenv/bin on PATH.
+- Sets SAIL_DIR and LOWRISC_CHERIOT_SAIL_SRC.
+
+verify.tcl and the flow templates find the spec through E2E_TOOLS (or T).
+Nothing in fv2/ hard-codes a path.
+
+Fallback without the kunyanliu forks: the same trees are kept as squashed
+diffs against CHERIoT-Platform bases (spec_build/patches/BASE.txt:
+cheriot-sail dii-read-from-file 1765879 and its sail-riscv submodule
+commit 122bcb8). sail-riscv.diff covers model/ only, the part the build
+reads.
+
+```
+git clone https://github.com/CHERIoT-Platform/cheriot-sail.git $E2E_TOOLS/upstream_spec/cheriot-sail
+cd $E2E_TOOLS/upstream_spec/cheriot-sail && git checkout 1765879 && git submodule update --init sail-riscv
+git apply --binary <fv2>/spec_build/patches/cheriot-sail.diff
+git -C sail-riscv apply --binary <fv2>/spec_build/patches/sail-riscv.diff
+```
+
+setup_tools.sh then rejects the commit check, but build_spec.sh's hash
+check still decides whether the spec matches.
+
+flow/check_pyslang.py is a licence-free parse and elaboration check of
+the whole harness and spec. Run it from fv2/ with the pyenv interpreter:
+
+```
+submit -i -m 16 $E2E_TOOLS/pyenv/bin/python3 flow/check_pyslang.py
+```
+
+It prints PYSLANG_RESULT: PASS.
 
 ### 8.2 Run directories
 
 flow/mkrun.sh instantiates a template into a fresh run directory and
-writes its go.sh (submit -i -q interactive):
+writes its go.sh. It needs E2E_TOOLS and jg on PATH (or JG=<path>). go.sh
+sources spec_build/env.sh and launches Jasper through E2E_SUBMIT, which
+defaults to "submit -i -q interactive -m <mem> -t <timeout>
+--resource=CORES/6". Set E2E_SUBMIT="" to run Jasper directly or on
+another scheduler.
 
 ```
 fv2/flow/mkrun.sh <template.tcl> <rundir> [mem_GB=80] [timeout_min=1200]
@@ -1026,19 +1130,19 @@ flow/vcdq.py <vcd> '<regex>' prints the value changes of matching signals.
 
 Instruction-bus errors (§4.4): set E2E_IERR=1 in the environment when
 running mkrun.sh. go.sh then exports it, and every flow template switches
-to the spec in $T/upstream_spec/out_ierr (built by
-$T/upstream_spec/build_spec_ierr.sh) and adds +define+E2E_IERR. Without it
+to the spec in $E2E_TOOLS/upstream_spec/out_ierr (build_spec.sh ierr) and
+adds +define+E2E_IERR. Without it
 the default spec (out) and Env_NoInstrErr are used. check_pyslang.py takes
 -DE2E_IERR for the same switch.
 
 Data-bus errors and revocation (§4.4): E2E_DERR=1 switches to the spec in
-$T/upstream_spec/out_derr (built by $T/upstream_spec/build_spec_derr.sh, a
-superset of out_ierr, so it also adds +define+E2E_IERR) and adds
+$E2E_TOOLS/upstream_spec/out_derr (build_spec.sh derr, a superset of
+out_ierr, so it also adds +define+E2E_IERR) and adds
 +define+E2E_DERR, replacing Env_NoDataErr. E2E_REVOKE=1 adds
 +define+E2E_REVOKE (any spec build), replacing Env_NoRevoke. Both are
 exported by go.sh and may be combined; check_pyslang.py takes -DE2E_DERR /
--DE2E_REVOKE. Deep hunts (§5.2 batch 4) are ad-hoc templates in
-$T/kudu_e2e/mut4_20261130_093636/run{D3,D4,R2}/run.tcl: cover the
+-DE2E_REVOKE. Deep hunts (§5.2 batch 4) are fv2/mut/tcl/derr_from.tcl and
+rvk_from.tcl (baseline: E2E_MUT_ACT_FROM=<mutant> on batch4/orig): cover the
 activation or hazard property, then
 `prove -property <props> -from <cover>` on the mutant and on the
 unmutated RTL.
@@ -1068,7 +1172,7 @@ step-ordered induction, and flow/stage2_fetch_base.tcl is the from-reset base
 case of the fetch checks. A full run is 5 jobs:
 
 ```
-R=$T/kudu_e2e/r9_$(date +%Y%m%d_%H%M%S); FL=fv2/flow
+R=$E2E_TOOLS/kudu_e2e/r9_$(date +%Y%m%d_%H%M%S); FL=fv2/flow
 for j in l0s0 l0s1 l1 l2; do $FL/mkrun.sh $FL/stage2_step.tcl ${R}$j; done
 python3 $FL/mkfinal8.py ${R}l0s0 ${R}l0s0 0 0 2
 python3 $FL/mkfinal8.py ${R}l0s1 ${R}l0s1 0 1 2
@@ -1100,7 +1204,7 @@ with +define+E2E_LIVE (check/live.sv); stages 1 and 2 are unaffected.
 | flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 120 min each), VCDs in mut_<name>/ | -m 80 -t 600 |
 
 ```
-R=$T/kudu_e2e/s3bmc_$(date +%Y%m%d_%H%M%S)
+R=$E2E_TOOLS/kudu_e2e/s3bmc_$(date +%Y%m%d_%H%M%S)
 fv2/flow/mkrun.sh fv2/flow/stage3_live_bmc.tcl $R 80 180
 nohup $R/go.sh > $R/go.log 2>&1 &
 ```
@@ -1115,6 +1219,8 @@ stage-3 build is flow/check_pyslang.py -DE2E_LIVE -DE2E_LIVE_NATIVE (extra
 
 The run templates in flow/ are copies of the run.tcl of the latest
 stage-1/stage-2 runs with the run directory and fv2 path replaced by
-@RUNDIR@ and @FV2@, and spec_build/ mirrors $T/upstream_spec. Update them
-whenever a run script, the spec build or a fork changes (regenerate
-patches/*.diff and BASE.txt with git diff --binary <base> HEAD).
+@RUNDIR@ and @FV2@. Update them whenever a run script changes. When the
+spec changes, push the new fork commits to the kunyanliu kudu-fv branches,
+bump versions.sh, regenerate patches/*.diff and BASE.txt (git diff
+commands are recorded in BASE.txt), and rebuild with E2E_SPEC_UPDATE=1 so
+spec_sha256.txt is committed with the change.
