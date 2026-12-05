@@ -83,4 +83,4 @@ From §3.3 of the test plan (proposed, for review):
 
 Features that Kudu does not implement (for example PMP) are scoped out
 explicitly; see the design document's
-[Unsupported features](https://microsoft.github.io/cheriot-kudu/architecture/unsupported/) page.
+[Unsupported features](https://microsoft.github.io/cheriot-kudu/design/architecture/unsupported/) page.

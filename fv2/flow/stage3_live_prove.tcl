@@ -50,7 +50,9 @@ if {[llength $helpers]} { assume -from_assert $helpers }
 
 set out [open $D/res.txt w]
 puts $out "STAGE3 PROVE NLIVE [llength $lives] NHELP [llength $helpers]"; flush $out
-set_prove_time_limit 60m
+# Per lemma. Live_D_HdMul took 3179 s on the 11-28 harness and over 3600 s
+# on the 12-04 one; a time-out cascades (the lemma is not assumed later).
+set_prove_time_limit 180m
 set_engine_mode {N AM Hp Mp B}
 foreach n $order {
   set p [lsearch -inline -regexp $lives "\\.Live_${n}\$"]

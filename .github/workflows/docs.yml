@@ -6,11 +6,13 @@ on:
     paths:
       - "doc/design/**"
       - "doc/dv/**"
+      - "doc/index.html"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "doc/design/**"
       - "doc/dv/**"
+      - "doc/index.html"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -34,15 +36,17 @@ jobs:
             doc/design/requirements.txt
             doc/dv/requirements.txt
       - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt
-      # The design document is the site root; the DV document is published under /dv/.
-      - run: mkdocs build --strict
+      # Published layout: /design/ (design document), /dv/ (verification
+      # document), and a root page that redirects to /design/.
+      - run: mkdocs build --strict -d ../../_site/design
         working-directory: doc/design
-      - run: mkdocs build --strict -d ../design/site/dv
+      - run: mkdocs build --strict -d ../../_site/dv
         working-directory: doc/dv
+      - run: cp doc/index.html _site/index.html
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: doc/design/site
+          path: _site
 
   deploy:
     if: github.event_name != 'pull_request'

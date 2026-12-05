@@ -7,7 +7,7 @@ links to the detailed source documents in the repository. The source
 documents remain authoritative; these pages are an index and a summary.
 
 The micro-architecture is described in the companion
-[CHERIoT-Kudu design document](https://microsoft.github.io/cheriot-kudu/).
+[CHERIoT-Kudu design document](https://microsoft.github.io/cheriot-kudu/design/).
 
 ## Verification at a glance
 
@@ -47,7 +47,7 @@ Snapshot as of 2026-12-04; see [Status and next steps](status.md) for details.
 
 ## Related resources
 
-- Design document: [microsoft.github.io/cheriot-kudu](https://microsoft.github.io/cheriot-kudu/)
+- Design document: [microsoft.github.io/cheriot-kudu/design](https://microsoft.github.io/cheriot-kudu/design/)
 - Repository: [github.com/microsoft/cheriot-kudu](https://github.com/microsoft/cheriot-kudu)
 - CHERIoT Sail model: [CHERIoT-Platform/cheriot-sail](https://github.com/CHERIoT-Platform/cheriot-sail)
 - TestRIG: [CHERIoT-Platform/TestRIG](https://github.com/CHERIoT-Platform/TestRIG/tree/dii-read-from-file)

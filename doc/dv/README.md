@@ -2,7 +2,7 @@
 
 MkDocs (Material theme) sources for the CHERIoT-Kudu design-verification
 document, published at https://microsoft.github.io/cheriot-kudu/dv/ next to
-the design document (https://microsoft.github.io/cheriot-kudu/) by the
+the design document (https://microsoft.github.io/cheriot-kudu/design/) by the
 .github/workflows/docs.yml workflow on every push to main that touches
 doc/design/ or doc/dv/.
 

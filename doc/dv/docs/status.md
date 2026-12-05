@@ -70,4 +70,4 @@ Scope:
 
 - PMP is not implemented, and the load/store pipeline does not apply
   privilege (MPRV) to data accesses; see the design document's
-  [Unsupported features](https://microsoft.github.io/cheriot-kudu/architecture/unsupported/).
+  [Unsupported features](https://microsoft.github.io/cheriot-kudu/design/architecture/unsupported/).
