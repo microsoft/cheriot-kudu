@@ -54,6 +54,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
   output logic [17:0]       irq,
   input  logic              dbg_req_enable,
   output logic              debug_req,
+  output logic              pmode_mmio,
   output logic              uart_stop_sim
 );
 
@@ -432,6 +433,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
         8'h54: mmreg_rdata = {29'h0, tmatch_ctrl1, 2'b00};
         8'h55: mmreg_rdata = tmatch_val0;
         8'h56: mmreg_rdata = tmatch_val1;
+        8'h60: mmreg_rdata = {31'h0, pmode_mmio};
         default: mmreg_rdata = 32'hdead_beef; 
       endcase
     end
@@ -453,6 +455,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
         tmatch_ctrl1      <= 1'b0;
         tmatch_val0       <= 32'h0;
         tmatch_val1       <= 32'h0;
+        pmode_mmio        <= 1'b0;
       end
       else begin
         mmreg_addr32_q <= mmreg_addr32;
@@ -502,6 +505,9 @@ module data_mem_model import kudu_dv_pkg::*; # (
 
         if (mmreg_cs && mem_we && (mmreg_addr32 == 'h56))  // 0x8380_0158
           tmatch_val1  <= mem_wdata;
+
+        if (mmreg_cs && mem_we && (mmreg_addr32 == 'h60))  // 0x8380_0180
+          pmode_mmio   <= mem_wdata[0];
 
       end
     end // always

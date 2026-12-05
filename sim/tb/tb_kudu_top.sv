@@ -4,8 +4,8 @@
 `ifndef VERILATOR
 `timescale 1ns/1ps
 `endif
-//`define BOOT_ADDR 32'h8000_0000
-`define BOOT_ADDR 32'h8000_0000
+
+`define BOOT_ADDR_DEFAULT 32'h8000_0000
 
 import "DPI-C" function int sparse_mem_init( input string infile_name);
 import "DPI-C" function int sparse_mem_init_elf( input string elf_name);
@@ -87,17 +87,25 @@ module tb_kudu_top;
   logic        stat_mcycle, cfg_stat_mcycle;
   logic [31:0] cycle_cnt;
 
+  logic [31:0] pmode_cfg;
+  logic        pmode_mmio;
+  logic [31:0] boot_addr;
+
   task config_tb ();
     int i;
     logic [31:0] tmp32;
 
     sys_cfg = '0;
 
-    stat_mcycle   = 0;
-    cheri_pmode   = `CHERIOT_EN;
+    stat_mcycle = 0;
+    pmode_cfg   = 1;
+    boot_addr   = `BOOT_ADDR_DEFAULT;
 
     i = $value$plusargs("PMODE=%d", tmp32);
-    if (i == 1) cheri_pmode = tmp32[0];
+    if (i == 1) pmode_cfg = tmp32;
+
+    i = $value$plusargs("BOOT_ADDR=%h", tmp32);
+    if (i == 1) boot_addr = tmp32;
 
     i = $value$plusargs("INSTR_ERR_ADDR=%h", tmp32);
     if (i == 1) sys_cfg.instr_err_addr = {1'b1, tmp32};
@@ -128,7 +136,7 @@ module tb_kudu_top;
     i = $value$plusargs("STAT_MCYCLE=%d", cfg_stat_mcycle);
     if (i == 1) stat_mcycle = cfg_stat_mcycle;
 
-    $display("TB> MemDataWidth = %2d, CFG.cheri_pmode = %1d", DBusW,  cheri_pmode);
+    $display("TB> MemDataWidth = %2d, CFG.pmode_cfg = %1d", DBusW,  pmode_cfg);
     $display("TB> INSTR_GNTW = %d, INSTR_RESPW = %d, DATA_GNTW = %d, DATA_RESPW = %d", 
              sys_cfg.instr_gnt_wmax, sys_cfg.instr_resp_wmax, 
              sys_cfg.data_gnt_wmax, sys_cfg.data_resp_wmax); 
@@ -165,6 +173,8 @@ module tb_kudu_top;
 `endif
 
   assign {irq_fast, irq_timer, irq_software,  irq_external} = irq_vec; 
+
+  assign cheri_pmode = `CHERIOT_EN & ((pmode_cfg == 2) ? pmode_mmio : pmode_cfg[0]);
 
 `ifdef DII_SIM
   defparam u_data_mem.UseSparseMem = 1'b1;
@@ -229,7 +239,7 @@ module tb_kudu_top;
     .rst_ni               (rst_n       ),
     .hart_id_i            ('0          ),
     .cheri_pmode_i        (cheri_pmode ),
-    .boot_addr_i          (`BOOT_ADDR  ), // align with spike boot address
+    .boot_addr_i          (boot_addr   ), // align with spike boot address
     .debug_req_i          (debug_req   ),
     .instr_req_o          (instr_req   ),
     .instr_gnt_i          (instr_gnt   ),
@@ -317,7 +327,7 @@ module tb_kudu_top;
     .hart_id_i            ('0          ),
     .cheri_pmode_i        (cheri_pmode ),
     .cheri_tsafe_en_i     (cheri_tsafe_en ),
-    .boot_addr_i          (`BOOT_ADDR  ), // align with spike boot address
+    .boot_addr_i          (boot_addr   ), // align with spike boot address
     .debug_req_i          (debug_req   ),
     .fetch_enable_i       (4'b1001     ),
     .instr_req_o          (instr_req   ),
@@ -584,6 +594,7 @@ module tb_kudu_top;
     .irq             (irq_vec      ),
     .dbg_req_enable  (dbg_req_enable),
     .debug_req       (debug_req    ),
+    .pmode_mmio      (pmode_mmio   ),
     .uart_stop_sim   (uart_stop_sim)  
   );
 
