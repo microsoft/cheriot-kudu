@@ -201,6 +201,7 @@ time of writing; the authoritative status is in the bug logs.
 | rtl_bug_ra_pred_odd_epc | 075 | 6 | stock, regr | PASS (075 Fixed) |
 | rtl_bug_csr_stale_bus_err | 076 | 4 | stock, regr | PASS (076 Fixed) |
 | rtl_bug_depcc_odd | 077 | 4 | stock, regr | PASS (077 Fixed) |
+| rtl_bug_dret_mprv | DS10-1, DS10-2 (Debug 1.0) | 4 | stock, regr | PASS (DS10-1, DS10-2 Fixed) |
 | rtl_bug_sail_zbkb_zbkx_missing | Sail divergence | 1 | stock | DEFER (waived) |
 | rtl_bug_trigger_csr_sail | Sail divergence | 1 | stock | DEFER (waived) |
 
@@ -310,6 +311,16 @@ output lines and the pre-fix symptom.
   the check ran and the rest of the address was kept. The CHERIoT runs (simv
   PMODE=1, with and without wait states) fail R1 on HEAD; the RV32 runs
   (simv32, simv PMODE=0) are controls that pass.
+- **rtl_bug_dret_mprv** (DS10-1, DS10-2; Debug spec 1.0 rules, see
+  bug_logs_3.md): three random debug entries. Entry 1 sets mstatus.MPRV and
+  dcsr.prv = U, then drets, so the program runs in U mode; entry 2 records
+  mstatus/dcsr, sets MPRV and dcsr.prv = M; entry 3 records them, clears MPRV
+  and writes dcsr.ebreaks = 1. R1 (control): MPRV was set before the dret to
+  U. R2: after the dret to U, MPRV reads 0 and dcsr.prv reads U (DS10-1).
+  R3 (control): the dret to M kept MPRV. R4: dcsr.ebreaks reads back 0
+  (DS10-2). Runs: CHERIoT program on simv PMODE=1 with and without wait
+  states, RV32 program on simv32 and simv PMODE=0. On a -cov build the fcov
+  assertions AssertDretMprv and AssertDcsrFixedFields check the same rules.
 
 ### 4.3 Interrupts
 

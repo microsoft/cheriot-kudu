@@ -36,6 +36,11 @@ set mutants {
               {dut.irq_pending == ((|(dut.cs_registers_i.mip & dut.cs_registers_i.mie_q)) && !dut.issuer_i.ctrl_fsm_cs[11])}
               {\.Live_(Wake|Irq|Progress|EvProgress)$}
 }
+# E2E_RV32 (CHERIoTEn=0): no gen_trvk, trvk_outstanding is tied to 0; the
+# mutant holds it high in WAIT_TRVK only.
+if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
+  lset mutants 2 {dut.trvk_outstanding == dut.issuer_i.ctrl_fsm_cs[4]}
+}
 
 set out [open $D/res.txt w]
 puts $out "STAGE3 MUTANTS [expr {[llength $mutants] / 4}]"; flush $out

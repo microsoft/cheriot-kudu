@@ -1,0 +1,79 @@
+site_name: CHERIoT-Kudu Verification Document
+site_description: Design-verification strategy, environment, plans and status of the CHERIoT-Kudu core
+repo_url: https://github.com/microsoft/cheriot-kudu
+repo_name: microsoft/cheriot-kudu
+site_url: https://microsoft.github.io/cheriot-kudu/dv/
+edit_uri: edit/main/doc/dv/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.indexes
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - glightbox:
+      zoomable: true
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Verification strategy: strategy.md
+  - Simulation environment:
+      - env/index.md
+      - Testbench: env/testbench.md
+      - Building and running tests: env/build-run.md
+      - Regressions: env/regressions.md
+      - DII and TestRIG flow: env/dii.md
+  - Test plan:
+      - tests/index.md
+      - Directed tests: tests/directed.md
+      - Random tests (TestRIG): tests/testrig.md
+  - Coverage:
+      - coverage/index.md
+      - Functional coverage model: coverage/fcov.md
+  - Formal verification:
+      - formal/index.md
+      - fv1 property flows: formal/fv1.md
+      - fv2 end-to-end proof: formal/fv2.md
+      - Block proofs and mutation: formal/blocks.md
+      - Counterexamples and reviews: formal/triage.md
+  - Bugs and issues:
+      - bugs/index.md
+      - Integration issues: bugs/integration.md
+  - Status and next steps: status.md
+  - Source document index: sources.md

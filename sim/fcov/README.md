@@ -1352,7 +1352,7 @@ belong to that flow and never affect simulation. The wt_fifo lemmas
 (AssertHelpWt*) stay inside **kudu_sva_wt_fifo**, guarded only by
 KUDU_FV_HELPERS, because they read that checker's own reference model. The
 flow, its environment, the helpers and the result history are described in
-[sim/fv/README.md](../fv/README.md).
+[fv1/README.md](../../fv1/README.md).
 
 ## Native coverage-accuracy regression
 

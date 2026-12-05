@@ -43,6 +43,19 @@ if {[info exists ::env(E2E_DERR)] && $::env(E2E_DERR)} {
 if {[info exists ::env(E2E_REVOKE)] && $::env(E2E_REVOKE)} {
   lappend rtlDefs +define+E2E_REVOKE
 }
+# RV32 (README 4.4): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
+# plain RV32 spec (spec_build VARIANT=rv32): no CHERIoT define (RegW=32), the
+# rv32 type shim instead of ext_bounds.sv. Exclusive with IERR/DERR/REVOKE.
+set extSv $fv2Root/spec/ext_bounds.sv
+if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
+  foreach v {E2E_IERR E2E_DERR E2E_REVOKE} {
+    if {[info exists ::env($v)] && $::env($v)} {error "E2E_RV32 cannot be combined with $v"}
+  }
+  set specBld $tools/upstream_spec/out_rv32
+  set rtlDefs [lsearch -all -inline -not -exact $rtlDefs +define+CHERIoT]
+  lappend rtlDefs +define+E2E_RV32
+  set extSv $fv2Root/spec/rv32_types.sv
+}
 # Bus timing bounds (README 4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
 # E2E_DRSP_MAX override the defaults in check/top.sv.
 foreach v {E2E_IGNT_MAX E2E_DGNT_MAX E2E_IRSP_MAX E2E_DRSP_MAX} {
@@ -66,9 +79,9 @@ foreach f $rtlFiles { lappend rtlPaths $rtlRoot/$f.sv }
 analyze -sv12 {*}$rtlDefs +incdir+$rtlRoot {*}$rtlPaths
 
 analyze -sv12 -incdir $sailLib -incdir $specBld $specBld/ibexspec.sv
-analyze -sv12 $fv2Root/spec/stub.sv
+analyze -sv12 {*}$rtlDefs $fv2Root/spec/stub.sv
 analyze -sv12 $specBld/extracted.sv
-analyze -sv12 $fv2Root/spec/ext_bounds.sv
+analyze -sv12 $extSv
 analyze -sv12 {*}$rtlDefs $fv2Root/spec/cheri.sv
 analyze -sv12 {*}$rtlDefs $fv2Root/spec/spec_api.sv
 

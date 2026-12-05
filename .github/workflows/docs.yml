@@ -1,14 +1,16 @@
-name: Design document
+name: Design and verification documents
 
 on:
   push:
     branches: [main]
     paths:
       - "doc/design/**"
+      - "doc/dv/**"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "doc/design/**"
+      - "doc/dv/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -22,18 +24,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: doc/design
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: doc/design/requirements.txt
-      - run: pip install -r requirements.txt
+          cache-dependency-path: |
+            doc/design/requirements.txt
+            doc/dv/requirements.txt
+      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt
+      # The design document is the site root; the DV document is published under /dv/.
       - run: mkdocs build --strict
+        working-directory: doc/design
+      - run: mkdocs build --strict -d ../design/site/dv
+        working-directory: doc/dv
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:

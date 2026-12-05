@@ -47,6 +47,8 @@ assign dut_mscratch     = `KCSR.mscratch_q;
 assign dut_mshwm        = `KCSR.mshwm_q;
 assign dut_mshwmb       = `KCSR.mshwmb_q;
 assign dut_misa         = `KCSR.misa_value_masked;
+// E2E_RV32: RegW = 32 (super_pkg without CHERIoT), so the casts above
+// zero-extend and .addr is the CSR value; regcap2sail returns a data cap.
 assign dut_mtvec        = regcap2sail(dut_mtvec_rc,     dut_mtvec_rc.addr);
 assign dut_mepc         = regcap2sail(dut_mepc_rc,      dut_mepc_rc.addr);
 assign dut_mscratchc    = regcap2sail(dut_mscratchc_rc, dut_mscratchc_rc.addr);
@@ -68,6 +70,16 @@ function automatic t_Capability rfw2sail(logic [super_pkg::RegW-1:0] w);
   cheri_pkg::reg_cap_t r;
   r = cheri_pkg::reg_cap_t'(w);
   return regcap2sail(r, r.addr);
+endfunction
+
+// The register value the spec sees for a free (unread) register: a decoded
+// {tag, 64-bit memory format} capability, or under E2E_RV32 the low word.
+function automatic t_Capability free2sail(logic [64:0] v);
+`ifdef E2E_RV32
+  return dataCap(v[31:0]);
+`else
+  return capBitsToCapability(v[64], v[63:0]);
+`endif
 endfunction
 
 // Sail instruction bits: the raw (not expanded) instruction, as in Ibex.

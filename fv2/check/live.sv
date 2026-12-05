@@ -151,8 +151,12 @@ Live_Wake: assert property (lv_sleep && lv_irq_pend |=> !lv_sleep);
 `LV_DWELL(D_Div,   `LV_MD.md_state_q != 3'd0, `LV_MD.md_state_q == 3'd6, 40)
 // trvk_outstanding is |clc_valid_q of a 3-stage shift register, so it stays
 // high through back-to-back CLCs; measure per lookup (one leaves stage 2).
+`ifdef E2E_RV32
+`LV_DWELL(D_TrvkO, `KDUT.trvk_outstanding, 1'b1, 4)
+`else
 `LV_DWELL(D_TrvkO, `KDUT.trvk_outstanding,
                    `KDUT.ls_pipeline_i.gen_trvk.cheri_trvk_stage_i.clc_valid_q[2], 4)
+`endif
 `LV_DWELL(D_Cpx,   `LV_CPX.cmplx_fsm_cs != 2'h0, `KDUT.cmplx_instr_done, 32)
 
 // Relational lemmas (R_*): the engines did not find these links between
@@ -273,10 +277,14 @@ for (genvar i = 1; i < 32; i++) begin : g_lv_wrsv
   assign lv_wrsv_ok[i] = !`KISS.reg_wrsv_q[i] || (|(inv_yw[i] & lv_tok)) || (|lv_sherr) || lv_flushing;
 end
 for (genvar i = 1; i < 16; i++) begin : g_lv_trsv
+`ifdef E2E_RV32
+  assign lv_trsv_ok[i] = !`KISS.reg_cheri_trsv_q[i];
+`else
   assign lv_trsv_ok[i] = !`KISS.reg_cheri_trsv_q[i] || (|lv_sherr) || lv_clcw[i] || lv_flushing ||
                          (|({`LV_TRVK.clc_valid_q[2] && (`LV_TRVK.trsv_addr_q[2] == 5'(i)),
                              `LV_TRVK.clc_valid_q[1] && (`LV_TRVK.trsv_addr_q[1] == 5'(i)),
                              `LV_TRVK.clc_valid_q[0] && (`LV_TRVK.trsv_addr_q[0] == 5'(i))}));
+`endif
 end
 Live_R_IssWr:    assert property (&lv_wrsv_ok);
 Live_R_IssTr:    assert property (&lv_trsv_ok);

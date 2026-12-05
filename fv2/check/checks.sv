@@ -275,6 +275,10 @@ Mem_StoreData: assert property (mem_chk && lsq_req_ent.wr && !lsq_req_ent.wr_cap
                                                                                  : lsq_req_ent.wr_fst_data)
                                                                   : lsq_req_ent.wr_fst_data));
 
+`ifdef E2E_RV32
+// No capability stores without CHERIoT.
+Mem_NoCapStoreRv32: assert property (!(mem_chk && lsq_req_ent.wr && lsq_req_ent.wr_cap));
+`else
 // Capability stores: one 65-bit transaction carrying address word and tag;
 // a tagged capability decodes to the spec capability.
 Mem_CapStoreAddr: assert property (mem_chk && lsq_req_ent.wr && lsq_req_ent.wr_cap
@@ -290,6 +294,7 @@ Mem_CapStoreCap:  assert property (mem_chk && lsq_req_ent.wr && lsq_req_ent.wr_c
 Mem_CapStoreBits: assert property (mem_chk && lsq_req_ent.wr && lsq_req_ent.wr_cap && !lsq_req_ent.wr_tag
                                    |-> data_wdata_o[63:0] == {lsq_req_ent.wr_snd_data, lsq_req_ent.wr_fst_data});
 Mem_CapStoreBe:   assert property (mem_chk && lsq_req_ent.wr && lsq_req_ent.wr_cap |-> data_be_o == 4'hf);
+`endif
 
 // data_amo_flag_o: LR 0001, SC 0010, AMO read 0100 / write 1000, else 0.
 Mem_AmoFlag: assert property (mem_chk |-> data_amo_flag_o == lsq_req_ent.amo_flag);
@@ -301,6 +306,10 @@ Mem_AmoFlag: assert property (mem_chk |-> data_amo_flag_o == lsq_req_ent.amo_fla
 // Kudu's flag must be set in the next cycle. Waived: MTCC address within 2
 // bytes of top (addr <= top < addr + 2), which the spec treats as out of
 // bounds (whole parcel) and Kudu does not (cs_registers.sv comment).
+`ifdef E2E_RV32
+// No MTCC without CHERIoT: the flag never fires.
+Out_FatalErrRv32: assert property (!cheri_fatal_err_o);
+`else
 logic fatal_near_top;
 assign fatal_near_top = (33'(`KCSR.gen_scr.mtvec_fcap.addr) <= `KCSR.gen_scr.mtvec_fcap.top33) &&
                         (33'(`KCSR.gen_scr.mtvec_fcap.addr) + 33'd2 > `KCSR.gen_scr.mtvec_fcap.top33);
@@ -308,6 +317,7 @@ Out_FatalErr0: assert property (s0_upd && s0_mtcc_unrec && !fatal_near_top
                                 |-> `KDUT.csr_save_cause ##1 cheri_fatal_err_o);
 Out_FatalErr1: assert property (!(s1_upd && s1_mtcc_unrec));
 Cov_FatalErr:  cover property (s0_upd && s0_mtcc_unrec ##1 cheri_fatal_err_o);
+`endif
 
 // Bus request stability: an ungranted request is held, unchanged, to the next
 // cycle.
@@ -344,6 +354,8 @@ assign rsp_chk = data_rvalid_i && lsq_rsp_ent_q.valid && !lsq_rsp_ent_q.shadow &
 Mem_RdataInt: assume property (rsp_chk && !lsq_rsp_ent_q.rd_cap
                                |-> data_rdata_i[31:0] == (lsq_rsp_idx_q ? lsq_rsp_ent_q.rd_snd_data
                                                                         : lsq_rsp_ent_q.rd_fst_data));
+`ifdef E2E_RV32
+`else
 Mem_RdataCapAddr: assume property (rsp_chk && lsq_rsp_ent_q.rd_cap
                                    |-> data_rdata_i[31:0] == lsq_rsp_ent_q.rd_fst_data);
 Mem_RdataCapTag:  assume property (rsp_chk && lsq_rsp_ent_q.rd_cap
@@ -353,11 +365,14 @@ Mem_RdataCap:     assume property (rsp_chk && lsq_rsp_ent_q.rd_cap
                                               capBitsToCapability(lsq_rsp_ent_q.rd_tag,
                                                                   {lsq_rsp_ent_q.rd_snd_data,
                                                                    lsq_rsp_ent_q.rd_fst_data})));
+`endif
 // SC.W response: the memory reports the reservation outcome the spec was
 // given (both free; this only ties them).
 Mem_ScFail: assume property (data_rvalid_i && lsq_rsp_ent_q.valid && !lsq_rsp_ent_q.shadow &&
                              (!lsq_rsp_ent_q.trap || f_berr(lsq_rsp_ent_q)) && lsq_rsp_ent_q.sc
                              |-> data_sc_fail_i == !lsq_rsp_ent_q.sc_ok);
+`ifdef E2E_RV32
+`else
 // Memory holds only capabilities software can derive: a tagged capability is
 // well formed (E <= 24, 0 <= base <= top <= 2^32). Kudu and Sail legitimately
 // differ on malformed encodings (CEX_TRIAGE.md cause E).
@@ -380,6 +395,7 @@ Mem_SpecRdCapWF0: assume property (s0_mem_read && s0_mem_read_cap
 Mem_SpecRdCapWF1: assume property (s1_mem_read && s1_mem_read_cap
                                    |-> cap_well_formed(capBitsToCapability(spec1_rd_tag_i,
                                                                            {spec1_rd_snd_i, spec1_rd_fst_i})));
+`endif
 
 `ifdef E2E_DERR
 // Data-bus errors: a response carries the bus error the spec was given for

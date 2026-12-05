@@ -53,7 +53,7 @@ stimulus.
 ### 1.2 Formal verification
 
 Formal work is JasperGold FPV on **kudu_top** (KuduCfg1, CHERIoTEn = 1),
-documented in [sim/fv/README.md](../fv/README.md):
+documented in [fv1/README.md](../../fv1/README.md):
 
 - **fv/fv_kudu.tcl**: design-assertion groups in **fv/module_fv_ext.sv**,
   one **KUDU_FORMAL_G*** group per proof session.
@@ -66,7 +66,7 @@ documented in [sim/fv/README.md](../fv/README.md):
 These are assertion proofs, not end-to-end Sail-to-Kudu trace equivalence.
 The end-to-end plan, based on the CHERIoT-Ibex formal flow and under
 development by SCI Semiconductors, and its proof obligations are also in
-[sim/fv/README.md](../fv/README.md#end-to-end-formal-verification-planned).
+[fv1/README.md](../../fv1/README.md#end-to-end-formal-verification-planned).
 
 ### 1.3 FPGA/emulation and system software
 

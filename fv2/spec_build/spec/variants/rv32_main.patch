@@ -1,0 +1,30 @@
+--- a/main.sail
++++ b/main.sail
+@@ -31,6 +31,8 @@
+   throw, so the harness must treat such steps as "spec undefined".
+ - spec_trap (set by trap_handler, cleared here) reports that this step took
+   a trap; it replaces the mstack_cause sentinel of the lowRISC Ibex model.
++- rv32 variant (Kudu with CHERIoTEn=0, plain sail-riscv sources): no PCC
++  bounds fix-up and no spec_mtcc_unrecoverable (both CHERIoT-only).
+ */
+ 
+ register spec_internal_error : bool
+@@ -134,18 +136,12 @@
+     }
+   };
+ 
+-  // FIXME: This is a bit unsatisfying. https://github.com/microsoft/cheriot-ibex/issues/11#issuecomment-2057580605
+-  if nextPCC.E == cap_max_E_bits then {
+-    nextPCC.B[8] = bitzero;
+-  };
+-
+   res
+ }
+ 
+ function main(insn_bits, mode) : (bits(32), MainMode) -> MainResult = {
+   spec_internal_error = false;
+   spec_not_implemented = false;
+-  spec_mtcc_unrecoverable = false;
+   spec_trap = false;
+   try {
+     main_inner(insn_bits, mode)

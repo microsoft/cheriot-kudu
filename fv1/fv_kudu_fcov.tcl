@@ -14,7 +14,7 @@
 #   fcov_cex_vcd <property> <file.vcd>
 # Batch: jg -batch -fpv -allow_unsupported_OS -proj <dir> <wrapper.tcl>,
 #   where the wrapper sources this file, calls run_fcov_clean (or run_fcov_all)
-#   and exits. Full description: sim/fv/README.md.
+#   and exits. Full description: fv1/README.md.
 
 # Asserts known to fail because of open or waived RTL behaviour
 # (sim/testplan/bug_logs_3.md).

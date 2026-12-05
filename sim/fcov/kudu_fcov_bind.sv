@@ -83,7 +83,8 @@ bind cs_registers kudu_sva_csr #(
   .dcsr_prv       (dcsr_q.prv),
   // fields forced to zero or unsupported (cs_registers.sv:702-714)
   .dcsr_fixed     ({dcsr_q.zero2, dcsr_q.zero1, dcsr_q.zero0, dcsr_q.stepie,
-                    dcsr_q.nmip, dcsr_q.mprven, dcsr_q.stopcount, dcsr_q.stoptime}),
+                    dcsr_q.nmip, dcsr_q.mprven, dcsr_q.stopcount, dcsr_q.stoptime,
+                    dcsr_q.ebreaks}),
   .mcycle         (mhpmcounter[0])         // mcycle is counter 0
 );
 

@@ -134,8 +134,16 @@ module kudu_e2e_top (
   logic [15:0]         tsmap_addr_o;
   logic                cheri_fatal_err_o;
 
+  // E2E_RV32: Kudu with CHERIoTEn = 0 (and RegW = 32, as the flow drops the
+  // CHERIoT define), checked against the plain RV32 spec (spec_build rv32).
+`ifdef E2E_RV32
+  localparam bit KCheriEn = 1'b0;
+`else
+  localparam bit KCheriEn = 1'b1;
+`endif
+
   kudu_top #(
-    .CHERIoTEn  (1'b1),
+    .CHERIoTEn  (KCheriEn),
     .UseDWMult  (1'b0),
     .RvfiDumpEn (1'b0),
     .CFG        (KuduE2eCfg)
@@ -180,7 +188,11 @@ module kudu_e2e_top (
   ////////////////////// Environment //////////////////////
 
   // Static configuration: CHERIoT mode, fixed boot address and hart ID.
+  // Under E2E_RV32 cheri_pmode_i is left free: every consumer masks it with
+  // CHERIoTEn (alu_decoder gets the masked value from alu_pipeline).
+`ifndef E2E_RV32
   Env_Pmode:    assume property (@(posedge clk_i) cheri_pmode_i);
+`endif
   Env_BootAddr: assume property (@(posedge clk_i) boot_addr_i == BootAddr);
   Env_HartId:   assume property (@(posedge clk_i) ##1 $stable(hart_id_i));
 

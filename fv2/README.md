@@ -6,8 +6,8 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. In progress: instruction-bus errors (E2E_IERR, §4.4), which replace Env_NoInstrErr. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
-or of fv/ (the per-module and fcov FV flows, see fv/README.md).
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). In progress 2026-12-04 (round c3): stage 3 with E2E_IERR, and stages 2 and 3 of the default build rerun on the current harness. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
+or of fv1/ (the per-module and fcov FV flows, see fv1/README.md).
 
 ## 1. Toolchain
 
@@ -263,7 +263,8 @@ mtvec/mepc CSR accesses — are kept for the rest of the e2e proof (stages 2
 and 3 as well), not only for stage 1. The A and B extensions were brought
 into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
 
-- cheri_pmode_i = 1 (Env_Pmode), constant boot_addr_i (Env_BootAddr) and
+- cheri_pmode_i = 1 (Env_Pmode; free under E2E_RV32, see "RV32 variant"
+  below), constant boot_addr_i (Env_BootAddr) and
   hart_id_i (Env_HartId, free but stable after the first cycle),
   debug_req_i = 0 (Env_NoDebugReq), no breakpoint triggers. All in
   check/top.sv.
@@ -384,7 +385,7 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   BMC bound (8-11 cycles).
 - Instruction-bus errors: by default excluded (Env_NoInstrErr,
   instr_err_i = 0). With E2E_IERR=1 in the environment of the flow scripts
-  (in progress, 2026-11-29) the assumption is dropped: the spec is built
+  (stages 1 and 2 closed 2026-12-02; stage 3 in progress, round c3) the assumption is dropped: the spec is built
   with build_spec.sh ierr (out_ierr), whose altFetch asks the new
   function fetch_bus_err (fun2wires, slot 0 = PC, slot 1 = PC + 2) and
   returns E_Fetch_Access_Fault with mtval = the faulting parcel's address;
@@ -528,6 +529,54 @@ into scope on 2026-11-26; stages 1 and 2 are being re-closed with them.
   equate two different multipliers whose operands are equal only through
   the spec's register-file mux. With the lemma, MulIss_C[1-4] step-pass in
   about 70 s each (s2mull_20261124_200527, product cut by stopat).
+
+**RV32 variant (E2E_RV32).** E2E_RV32=1 (environment variable at mkrun
+time; +define+E2E_RV32) proves kudu_top built with CHERIoTEn = 0 (no
+CHERIoT define, RegW = 32), KuduCfg1, against the plain RV32 spec
+(spec_build VARIANT=rv32, Sources_rv32.mk: sail-riscv RV32IMCAB without the
+CHERIoT extension, installed in $E2E_TOOLS/upstream_spec/out_rv32). It cannot
+be combined with E2E_IERR, E2E_DERR or E2E_REVOKE. Same stages, flows and
+Env_*/Scope_* assumptions as the CHERIoT proof, except:
+
+- Env_Pmode is dropped: cheri_pmode_i is free. Every RTL consumer masks it
+  with CHERIoTEn (alu_pipeline passes the masked value to alu_decoder), so
+  the proof also shows the CHERIoTEn = 0 core ignores the pin.
+- spec/rv32_types.sv replaces ext_bounds.sv. Every register, PC and CSR
+  value is a data capability (cheri.sv dataCap: address only, all other
+  fields 0) on both sides; cap_eq_noaddr is 1, so capability comparisons
+  compare addresses. Inv_B_Rv32DCap states that every spec-side capability
+  (spec_past_*, past_regs, follower and AMO-record writes) is a data
+  capability, which the comparisons no longer imply.
+- Kudu-side encodings follow KCheriEn (top.sv): mvendorid/marchid are the
+  non-CHERI values (spec_instance.sv KMvendorId/KMarchId); mshwm/mshwmb are
+  illegal CSRs (inv.sv f_csr_ill) and there is no ASR check; load/store
+  checks use check_ls_err with pmode 0 (no tag/permission/bounds faults,
+  align faults only for AMOs); an illegal-CSR trap's mtval is the
+  instruction; 64-bit (funct3 = 3) loads/stores are illegal.
+- With no sentries, mstatus.mie changes only at serialised steps, so the
+  CSR chain links mie (e_st_eq), a trap's post MPIE equals its pre-state MIE
+  (e_trap_mst), and an LSQ entry's issue-time kreq.mie equals its pre-state
+  MIE (Inv_E_LsqKMie, Inv_E_CurKMie).
+- Stage 3c: TrvkStuck holds trvk_outstanding (tied to 0, no gen_trvk) high
+  in WAIT_TRVK.
+
+RTL notes (CHERIoTEn = 0, benign): ir_decoder.sv decodes OPCODE_CHERI (0x5b)
+as a CSR-like LS instruction even without CHERIoT, but marks it illegal, so it
+traps at issue (inv.sv inv_csr_ok still accepts it at IR level);
+alu_decoder.sv:115 reads the raw cheri_pmode, which its caller has already masked.
+
+Results (2026-12-04, $E2E_TOOLS/kudu_e2e/rv32_h_*): stage 1 assertions
+no cex (18 proven, the rest bounded at depth 7-17); stage 2 L0 (both
+shards), L1 and L2 every property proven or step-passed at depth 4, fetch
+base 221 proven, 0 cex. Stage-1 covers: 44 of 47 hit; Cov_LoadCap and
+Cov_StoreCap are unreachable (no capability accesses without CHERIoT),
+Cov_FetchExc undetermined at depth 17 (rv32_h_s1c). Stage 3: 3b all 56
+Live_* lemmas proven for unbounded time from reset (longest 2424 s,
+rv32_h_s3b); 3c all four mutants killed (TrvkStuck by D_Trvk @17,
+CmplxNoDone by D_WCmplx @40, LsuNoResp by D_Lsu @18, NoWake by Wake @14,
+rv32_h_s3c); 3a no cex (Live_* to depth 25, except R_LsqHd 22, R_IssRdy 14,
+R_ShTl 13, R_IssWr 9, all proven in 3b), 8 Cov_Live_* hit, Cov_Live_D_TrvkO
+unreachable (trvk_outstanding is tied to 0) (rv32_h_s3a).
 
 ## 5. Stages
 
@@ -768,7 +817,7 @@ that hangs passes it vacuously. Stage 3 shows that Kudu keeps stepping.
 granted within 4 cycles, data requests within 2, each grant gets one
 response in the next cycle, interrupt lines stay up until taken, and there
 is no debug and no bus error (with E2E_IERR, instruction-bus errors are
-allowed; stage 3 has not yet been rerun under it). So every liveness property can be stated as
+allowed; the stage-3 rerun under it, round c3, is in progress 2026-12-04). So every liveness property can be stated as
 bounded response ("within B cycles"), i.e. as a safety property over a
 saturating harness counter, and proven with the stage-1/2 machinery. The
 unbounded forms (s_eventually, +define+E2E_LIVE_NATIVE) are kept for
@@ -943,7 +992,7 @@ Configuration and scope:
 
 | Limitation | Assumption / where | Consequence | Status |
 |---|---|---|---|
-| CHERIoT mode only | Env_Pmode (top.sv) | the RV32-compatible mode (cheri_pmode_i = 0) is not verified | open |
+| CHERIoT mode only | Env_Pmode (top.sv) | a CHERIoTEn = 1 core run with cheri_pmode_i = 0 is not verified; the CHERIoTEn = 0 build is verified separately against the plain RV32 spec (E2E_RV32, §4.4 "RV32 variant") | partly closed 2026-12-04 (CHERIoTEn = 0 build) |
 | One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x/2/3, the dcache and the DesignWare multiplier are not verified end to end | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
 | No debug | Env_NoDebugReq; Scope_NoBrkpt | debug mode, dret, dcsr/dpc, triggers not verified | by decision 2026-11-18 |
 | CSR scope | Env_InsnScope (insn_in_scope) | mtvec/mepc accesses (a known Kudu/Sail divergence), mip, mstatush, counters (KUDU-019 sits here), trigger/debug/PMP CSRs, cpuctrl, and the unknown-CSR trap are not verified; the spec gets mcycle = 0, mcounteren = 0 | open |
@@ -959,7 +1008,7 @@ Environment:
 |---|---|---|---|
 | Bus timing | Env_*GntReq/GntWithin/Rsp (top.sv), bounds E2E_*GNT_MAX/E2E_*RSP_MAX | each proof covers one fixed set of bounds; grant delay is 0-3 (fetch) and 0-1 (data, default) and the response comes 1..*RSP_MAX cycles after the grant. Stage 2 is closed at RSP=1 and 2 and at DGNT_MAX=2; stage 3 has been run only at the defaults; longer delays are unexplored | partly closed (review 1 gap 2) |
 | No data-bus errors | Env_NoDataErr (default build) | load/store/AMO bus access faults are not verified by stages 1-3 | E2E_DERR model (§4.4), bounded checking only |
-| No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified | being removed: E2E_IERR (§4.4) |
+| No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified by the default build | removed by E2E_IERR (§4.4): stages 1 and 2 closed 2026-12-02, stage 3 in progress |
 | Deterministic fetch errors | fch_e frozen per word (fetch.sv, E2E_IERR) | a transient error (fails once, then succeeds) is not explored | open |
 | Capability second-word bus error | Env_DerrCapRd/Wr (checks.sv, E2E_DERR) | a bus error that the spec would attribute to the upper word of a CLC/CSC is not explored (Kudu makes one 65-bit transaction) | by design |
 | No revocation | Env_NoRevoke (default build) | the load filter / tsmap port and revocation tag clearing are not verified by stages 1-3 | E2E_REVOKE model (§4.4), bounded checking only |
@@ -981,7 +1030,7 @@ Lemmas and proof method:
 | Shadow writes | cmt_chk excludes shadow entries | a trap-shadow register or CSR write is caught only indirectly (later Reg_Cont) | open (review 2 gap 3) |
 | DUT-sourced constants | misa, vendor/arch/impl IDs from Kudu / csr_pkg | not independently checked | open (review 1 gap 10) |
 | Liveness bounds | stage 3 Live_* bounded-response form | proven bounds (up to 14900 cycles) are only upper bounds; 13 Cov_Live_* covers are not yet hit, and the native s_eventually forms stay undetermined (§5.3) | open items in §5.3 |
-| E2E_IERR | in progress | stages 1-3 are closed without it; with it, stage 2 and stage 3 are not yet re-proven. The widened Fetch_Iss0 (every non-interrupt step) also needs a stage-2 rerun in the default build | in progress 2026-11-29 |
+| E2E_IERR | stage 3 | stages 1 and 2 are closed with it (2026-12-02: s1a/s1c, rounds ck1, ck2, dg2); stage 3 is not yet re-proven with it. The default build (without E2E_IERR) was last fully closed in stage 2 on the 11-27 harness (round r10; only L1 rerun since), and its stage 3 dates from 11-28 | rerun in progress 2026-12-04 (round c3) |
 | E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open 2026-11-30 |
 
 ## 7. Layout
