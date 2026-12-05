@@ -53,8 +53,18 @@ module kudu_fcov_if
   // --- fetch FIFO ------------------------------------------------------------
   input int unsigned fifo_occupancy,   // $countones of the FIFO valid vector
   input logic [1:0]   alt_status,       // one bit per allocated alt entry
+  input logic [1:0]   ff_valid_q,       // valid_q[1:0]
+  input logic         ff_in_valid,
+  input logic [1:0]   ff_addr16,        // halfword offset of the head instruction
+  input logic         ff_comp_flag3,    // last halfword of the head word is compressed
+  input logic         ff_first_word_err,
+  input logic [1:0]   ff_out_valid,
 
   // --- branch prediction -----------------------------------------------------
+  input cpu_ctrl_t    cpu_ctrl_i,
+  input logic [1:0]   fetch_valid,      // prefetch buffer -> predictor (connected by .*)
+  input ir_reg_t      fetch_instr0,
+  input ir_reg_t      fetch_instr1,
   input logic         pdt_en_i,
   input logic [1:0]   pdt_valid_o,
   input ir_reg_t      pdt_instr0,
@@ -140,6 +150,44 @@ module kudu_fcov_if
   assign bht_slot1_dropped =
       bht_dual_update &&
       (ex_bp_info_i.pc0[BhtHi:BhtLo] == ex_bp_info_i.pc1[BhtHi:BhtLo]);
+
+  // cpuctrl taps. Each mirrors an RTL decode with the control bit removed, so
+  // both settings are sampled at the event the bit affects. The Assert*Tap
+  // properties below tie each mirror back to the RTL.
+  //
+  // const_fetch (fetch_fifo64.sv:224-245): only one fetched word is available
+  // and the head instruction is compressed in its last halfword.
+  logic       ff_last_hw_comp;
+  assign ff_last_hw_comp = ((~ff_in_valid & ~ff_valid_q[1] & ff_valid_q[0]) |
+                            (ff_in_valid & ~ff_valid_q[0])) &
+                           ~ff_first_word_err & (ff_addr16 == 2'h3) & ff_comp_flag3;
+
+  // alt_en (branch_predict.sv:314-317): predicted-taken branches that can
+  // take an ALT entry.
+  logic [1:0] alt_cand;
+  assign alt_cand[0] = AltEnable & fetch_valid[0] & ds_rdy_i[0] & pdt_branch_go[0] &
+                       alt_has_free;
+  assign alt_cand[1] = AltEnable & ~pdt_pc_set[0] & fetch_valid[1] & ds_rdy_i[1] &
+                       pdt_branch_go[1] & alt_has_free;
+
+  // ra_pdt_en (branch_predict.sv:147-158, 194-195): fetched returns through
+  // ra (jalr/c.jr/c.jalr), as decoded before the ra_pdt_en gate. Written as
+  // if/else like dec_jalr_ra so that an X instruction (prefetch past
+  // initialised memory) decodes to 0 in both, as AssertRaPdtEnTap requires.
+  function automatic logic fcov_is_ret(logic [31:0] i);
+    if ((i[6:0] == 7'h2) && (i[15:13] == 3'b100) && (i[11:7] == 5'd1))
+      return 1'b1;
+    else if ((i[6:0] == OPCODE_JALR) && (i[14:12] == 3'b000) && (i[19:15] == 5'd1) &&
+             (i[31:20] == 12'd0))
+      return 1'b1;
+    else
+      return 1'b0;
+  endfunction
+  logic [1:0] ret_fetch, ret_cand;
+  assign ret_fetch[0] = fcov_is_ret(fetch_instr0.insn);
+  assign ret_fetch[1] = fcov_is_ret(fetch_instr1.insn);
+  assign ret_cand[0]  = fetch_valid[0] & ds_rdy_i[0] & ret_fetch[0];
+  assign ret_cand[1]  = ~pdt_pc_set[0] & fetch_valid[1] & ds_rdy_i[1] & ret_fetch[1];
 
   // ==========================================================================
   // FC_MA_IF - instruction fetch stage
@@ -558,6 +606,29 @@ module kudu_fcov_if
     cp_ptaken0: coverpoint pdt_instr0.ptaken iff (pdt_valid_o[0]);
     cp_ptaken1: coverpoint pdt_instr1.ptaken iff (pdt_valid_o[1]);
 
+    // cpuctrl fetch/predict controls, each sampled at the event it affects
+    // (taps and Assert*Tap above/below).
+    // A predicted-taken branch that can take an ALT entry, with ALT
+    // allocation enabled and disabled.
+    cp_alt_en: coverpoint cpu_ctrl_i.alt_en iff (pdt_en_i && |alt_cand) {
+      option.weight = AltEnable ? 1 : 0;
+      bins off = {1'b0};
+      bins on  = {1'b1};
+    }
+    // A return accepted from fetch with the predictor on, with return-address
+    // prediction enabled and disabled.
+    cp_ra_pdt_en: coverpoint cpu_ctrl_i.ra_pdt_en iff (pdt_en_i && |ret_cand) {
+      option.weight = PredictRA ? 1 : 0;
+      bins off = {1'b0};
+      bins on  = {1'b1};
+    }
+    // A compressed instruction in the last halfword of the only fetched word:
+    // issued alone (const_fetch = 0) or held for the next word (1).
+    cp_const_fetch: coverpoint cpu_ctrl_i.const_fetch iff (ff_last_hw_comp) {
+      bins off = {1'b0};
+      bins on  = {1'b1};
+    }
+
     // ======================================================================
     // 8.5 Branch prediction -- update side
     //
@@ -620,6 +691,26 @@ module kudu_fcov_if
        (pdt_cand0 == PDT_CAND_JALR   && pdt_src == PDT_JALR0)))
     else $error("FCOV: slot-0 PDT winner %s does not match candidate %s",
                 pdt_src.name(), pdt_cand0.name());
+
+  // cpuctrl taps (cp_const_fetch, cp_alt_en, cp_ra_pdt_en) against the RTL.
+  AssertConstFetchTap: assert property (
+    @(posedge clk_i) disable iff (!rst_ni)
+    ff_last_hw_comp |-> (ff_out_valid == (cpu_ctrl_i.const_fetch ? 2'b00 : 2'b01)))
+    else $error("FCOV: const_fetch tap out of sync with fetch_fifo64 (out_valid %b)",
+                ff_out_valid);
+
+  AssertAltEnTap: assert property (
+    @(posedge clk_i) disable iff (!rst_ni)
+    alloc_alt == (~ex_pc_set_i & pdt_en_i & cpu_ctrl_i.alt_en & (|alt_cand)))
+    else $error("FCOV: alt_en tap out of sync with branch_predict alloc_alt");
+
+  for (genvar s = 0; s < 2; s++) begin : gen_ra_tap
+    AssertRaPdtEnTap: assert property (
+      @(posedge clk_i) disable iff (!rst_ni)
+      fetch_valid[s] |->
+        (bp_is_jalr_ra[s] == (PredictRA & cpu_ctrl_i.ra_pdt_en & ret_fetch[s])))
+      else $error("FCOV: ra_pdt_en tap out of sync with branch_predict slot %0d", s);
+  end
 
 `endif  // KUDU_FCOV_OFF
 

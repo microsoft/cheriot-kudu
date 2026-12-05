@@ -328,6 +328,48 @@ sample on every executed access (**csr_op_en_i && csr_access_i**), with the
 CSR causes qualified by **!csr_cheri_i** and the SCR cause by
 **csr_cheri_i**, matching **illegal_csr_addr** in **cs_registers**.
 
+### CPUCTRL coverage
+
+Every **cpu_ctrl_t** field (CSR 0x7C0) is covered twice: once as a register
+transition and once where the hardware consumes it.
+
+**Register transitions (FC_ISA_CSR).** **cp_cpuctrl_<field>** samples
+**cpuctrl_q** every cycle, with transition bins **clear** (1 => 0) and **set**
+(0 => 1), for **tsafe_en**, **data_ind_timing**, **const_fetch**,
+**dcache_en**, **pdt_en**, **alt_en** and **ra_pdt_en**. Fields that are WARL
+zero in the build have weight 0: **tsafe_en** (**CHERIoTEn**), **dcache_en**
+(**CFG.DCacheEn**), **alt_en** (**CFG.AltEnable**) and **ra_pdt_en**
+(**CFG.PredictRA**). **kudu_fcov_csr** takes **CFG** through the bind for this.
+
+**Use points.**
+
+| Field | Point | Group | Sampled when |
+|---|---|---|---|
+| tsafe_en | **cp_tsafe_en** | FC_MA_LSU | every cycle with CHERI active (existing) |
+| data_ind_timing | **cp_ind_timing**, **cp_div_completion_path** | FC_MA_EX (cg_ma_mult) | multiplier state, divider completion (existing) |
+| pdt_en | **cp_pdt_en**, **x_jal_pdt_off** | FC_MA_IF | fetch (existing) |
+| dcache_en | **cp_enable_access** (off/on) | FC_MA_LSU dcache | LSU request completes |
+| dcache_en | **cp_disable_valid_lines** (drop) | FC_MA_LSU dcache | cache disabled while lines are valid (all are invalidated) |
+| const_fetch | **cp_const_fetch** (off/on) | FC_MA_IF | only one fetched word is available and its last halfword holds a compressed head instruction (fetch_fifo64 issues it at 0, holds it at 1) |
+| alt_en | **cp_alt_en** (off/on, weight **AltEnable**) | FC_MA_IF | predictor on and a predicted-taken branch could take an ALT entry |
+| ra_pdt_en | **cp_ra_pdt_en** (off/on, weight **PredictRA**) | FC_MA_IF | predictor on and a return through ra (jalr/c.jr/c.jalr) is accepted from fetch |
+
+The three FC_MA_IF guards mirror RTL decodes with the control bit removed,
+so both settings are sampled at the same event. **ff_last_hw_comp** mirrors
+the one-word branch of **fetch_fifo64**, **alt_cand** mirrors
+**alloc_alt_go** in **branch_predict**, and **fcov_is_ret** mirrors
+**dec_jalr_ra**. The assertions **AssertConstFetchTap**, **AssertAltEnTap**
+and **gen_ra_tap[*].AssertRaPdtEnTap** tie each mirror back to the RTL, so an
+RTL change fails loudly instead of silently skewing coverage. The fetch FIFO
+signals are explicit hierarchical connections in the **kudu_fcov_if** bind
+(**ff_***). **tb_fcov_frontend_temporal** drives them inactive.
+
+The directed tests **rtl_bug_alt_tag_x**, **rtl_bug_jal_pdt_off**,
+**rtl_cov_misc_holes**, **isa_test_csr** and **rv32_test_csr** cover every
+bin above except **cp_tsafe_en.off**. Since **tsafe_en** became writable,
+that bin needs a PMODE=1 test that clears **tsafe_en** and then loads or
+stores.
+
 ## Retirement tap and saved decode metadata
 
 The ISA groups mirror the tracer's output paths. Without temporal safety,

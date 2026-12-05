@@ -45,6 +45,7 @@ bind tracer kudu_fcov_isa u_fcov_isa (
 // ---------------------------------------------------------------------------
 bind cs_registers kudu_fcov_csr #(
   .CHERIoTEn      (CHERIoTEn),
+  .CFG            (CFG),
   .DbgTriggerEn   (DbgTriggerEn),
   .PMPEnable      (PMPEnable),
   .MHPMCounterNum (MHPMCounterNum)
@@ -112,6 +113,13 @@ bind if_stage kudu_fcov_if #(
   // Preserve the full count rather than narrowing a parameter-dependent depth.
   .fifo_occupancy       (unsigned'($countones(prefetch_buffer_i.fifo_i.valid_q))),
   .alt_status           (prefetch_buffer_i.fifo_i.alt_status),
+  // fetch_fifo64 output decode inputs for the cpuctrl.const_fetch tap.
+  .ff_valid_q           (prefetch_buffer_i.fifo_i.valid_q[1:0]),
+  .ff_in_valid          (prefetch_buffer_i.fifo_i.in_valid_i),
+  .ff_addr16            (prefetch_buffer_i.fifo_i.instr_addr16),
+  .ff_comp_flag3        (prefetch_buffer_i.fifo_i.comp_flag[3]),
+  .ff_first_word_err    (prefetch_buffer_i.fifo_i.first_word_err),
+  .ff_out_valid         (prefetch_buffer_i.fifo_i.out_valid_o),
   .pdt_en_i             (branch_predict_i.pdt_en_i),
   .pdt_valid_o          (branch_predict_i.pdt_valid_o),
   .pdt_instr0           (branch_predict_i.pdt_instr0),

@@ -11,8 +11,10 @@ module kudu_fcov_csr
   import csr_pkg::*;
   import cheri_pkg::*;
   import kudu_fcov_pkg::*;
+  import kudu_cfg_pkg::*;
 #(
   parameter bit          CHERIoTEn      = 1'b1,
+  parameter kudu_cfg_t   CFG            = KuduCfg1,
   parameter bit          DbgTriggerEn   = 1'b1,
   parameter bit          PMPEnable      = 1'b0,
   parameter int unsigned MHPMCounterNum = 0
@@ -71,7 +73,9 @@ module kudu_fcov_csr
   input logic        mshwm_en,
   input logic        mshwmb_en,
   input logic        csr_lsu_wr_req_i,
-  input logic        instr_ret_i
+  input logic        instr_ret_i,
+  // cpuctrl (0x7C0) register (connected by .*)
+  input cpu_ctrl_t   cpuctrl_q
 );
 
 `ifndef KUDU_FCOV_OFF
@@ -395,6 +399,47 @@ module kudu_fcov_csr
       bins one        = {2'd1};
       bins two        = {2'd2};
       bins three_plus = {2'd3};
+    }
+
+    // cpuctrl (0x7C0) settings: software must clear and set again every
+    // implemented control bit (all reset enabled except const_fetch). Bits the
+    // configuration does not implement are WARL zero (AssertCpuctrlLegal) and
+    // carry no weight. The effect of each bit is covered where it is used:
+    // FC_MA_LSU cp_tsafe_en, FC_MA_EX (mult) cp_ind_timing and
+    // cp_div_completion_path, FC_MA_LSU.dcache cp_enable_access and
+    // cp_disable_valid_lines, and FC_MA_IF cp_pdt_en, cp_alt_en, cp_ra_pdt_en
+    // and cp_const_fetch.
+    cp_cpuctrl_tsafe_en: coverpoint cpuctrl_q.tsafe_en {
+      option.weight = CHERIoTEn ? 1 : 0;
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
+    }
+    cp_cpuctrl_data_ind_timing: coverpoint cpuctrl_q.data_ind_timing {
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
+    }
+    cp_cpuctrl_const_fetch: coverpoint cpuctrl_q.const_fetch {
+      bins set   = (0 => 1);
+      bins clear = (1 => 0);
+    }
+    cp_cpuctrl_dcache_en: coverpoint cpuctrl_q.dcache_en {
+      option.weight = CFG.DCacheEn ? 1 : 0;
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
+    }
+    cp_cpuctrl_pdt_en: coverpoint cpuctrl_q.pdt_en {
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
+    }
+    cp_cpuctrl_alt_en: coverpoint cpuctrl_q.alt_en {
+      option.weight = CFG.AltEnable ? 1 : 0;
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
+    }
+    cp_cpuctrl_ra_pdt_en: coverpoint cpuctrl_q.ra_pdt_en {
+      option.weight = CFG.PredictRA ? 1 : 0;
+      bins clear = (1 => 0);
+      bins set   = (0 => 1);
     }
 
     // Tripwires for open bugs (weight 0; expected empty until the fix).

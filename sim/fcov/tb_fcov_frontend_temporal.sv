@@ -46,6 +46,11 @@ module if_stage
   logic discard_req_q, fifo_clear;
   int unsigned fifo_occupancy;
   logic [1:0] alt_status;
+  logic [1:0] ff_valid_q, ff_addr16, ff_out_valid;
+  logic ff_in_valid, ff_comp_flag3, ff_first_word_err;
+  cpu_ctrl_t cpu_ctrl_i;
+  logic [1:0] fetch_valid;
+  ir_reg_t fetch_instr0, fetch_instr1;
   logic pdt_en_i;
   logic [1:0] pdt_valid_o, bp_is_branch, bp_is_jal, bp_is_jalr_ra;
   logic [1:0] pdt_branch_go, pdt_jal_go, pdt_jalr_go, pdt_pc_set;
@@ -66,7 +71,9 @@ module if_stage
     .if_instr0_o, .if_instr1_o, .ex_pc_set_i, .ex_pc_target_i,
     .ex_bp_init_i, .ex_alt_ctrl_i, .alloc_alt, .alt_has_free, .alt_free_id,
     .rdata_outstanding_q, .branch_discard_q, .discard_req_q, .fifo_clear,
-    .fifo_busy, .fifo_occupancy, .alt_status, .pdt_en_i, .pdt_valid_o,
+    .fifo_busy, .fifo_occupancy, .alt_status, .ff_valid_q, .ff_in_valid,
+    .ff_addr16, .ff_comp_flag3, .ff_first_word_err, .ff_out_valid,
+    .cpu_ctrl_i, .fetch_valid, .fetch_instr0, .fetch_instr1, .pdt_en_i, .pdt_valid_o,
     .pdt_instr0, .pdt_instr1, .bp_is_branch, .bp_is_jal, .bp_is_jalr_ra,
     .pdt_branch_go, .pdt_jal_go, .pdt_jalr_go, .cur_ra32_i, .pdt_pc_set, .bht_rdata0,
     .bht_rdata1, .fetch_instr0_is_comp, .ex_bp_info_i
@@ -98,6 +105,17 @@ module if_stage
     fifo_busy = '0;
     fifo_occupancy = 0;
     alt_status = '0;
+    // cpuctrl taps idle: no fetch-FIFO head and no predictor input.
+    ff_valid_q = 2'b00;
+    ff_in_valid = 1'b0;
+    ff_addr16 = 2'b00;
+    ff_comp_flag3 = 1'b0;
+    ff_first_word_err = 1'b0;
+    ff_out_valid = 2'b00;
+    cpu_ctrl_i = '0;
+    fetch_valid = 2'b00;
+    fetch_instr0 = '0;
+    fetch_instr1 = '0;
     pdt_en_i = 1'b0;
     pdt_valid_o = 2'b00;
     pdt_instr0 = '0;

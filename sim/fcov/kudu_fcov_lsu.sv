@@ -1036,6 +1036,16 @@ module kudu_fcov_dcache
     option.name         = "FC_MA_LSU.dcache";
 
     cp_enable:    coverpoint cache_enable_i;
+    // cpuctrl.dcache_en: an LSU access accepted with the cache disabled (no
+    // lookup or fill) and enabled, and a disable that drops valid lines
+    // (dcache.sv:297-298 clears every line while disabled).
+    cp_enable_access: coverpoint cache_enable_i iff (lsu_req_i && lsu_req_done_i) {
+      bins off = {1'b0};
+      bins on  = {1'b1};
+    }
+    cp_disable_valid_lines: coverpoint (!cache_enable_i && (|line_valid)) {
+      bins drop = {1'b1};
+    }
     cp_occupancy: coverpoint $countones(line_valid) { bins n[] = {[0:4]}; }
 
     cp_rd_match: coverpoint rd_tag_match {
