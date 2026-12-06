@@ -548,7 +548,7 @@ module kudu_sva_csr
   input logic [3:0]          dcsr_xdebugver,
   input dbg_cause_e          dcsr_cause,
   input priv_lvl_e           dcsr_prv,
-  input logic [18:0]         dcsr_fixed,
+  input logic [19:0]         dcsr_fixed,
   input logic [31:0]         mshwm_q,
   input logic [31:0]         mshwmb_q,
   input logic [31:0]         mcountinhibit,
@@ -735,6 +735,13 @@ module kudu_sva_csr
     csr_restore_dret_i |=> (priv_lvl_q == $past(dcsr_prv)))
     else $error("SVA_CSR: priv after dret differs from dcsr.prv");
 
+  // cs_registers.sv:790-796: dret clears mstatus.mprv when it returns below M
+  // and leaves it unchanged otherwise (debug spec 1.0, 4.9.1).
+  AssertDretMprv: assert property (@(posedge clk_i) disable iff (!rst_ni)
+    csr_restore_dret_i |=> (($past(dcsr_prv) != PRIV_LVL_M) ? !mstatus_mprv
+                                                            : $stable(mstatus_mprv)))
+    else $error("SVA_CSR: wrong mstatus.mprv after dret");
+
   // cs_registers.sv:441-452: privilege changes only through trap entry, mret
   // or dret (no CSR write can change the current privilege).
   AssertPrivChangeOnlyByTrapCtrl: assert property (@(posedge clk_i) disable iff (!rst_ni)
@@ -806,8 +813,8 @@ module kudu_sva_csr
     else $error("SVA_CSR: illegal dcsr.prv %0d", dcsr_prv);
 
   // cs_registers.sv:691-715,772: dcsr.xdebugver = 4, the zero/unsupported
-  // fields (stepie, nmip, mprven, stopcount, stoptime) stay 0, and cause is a
-  // defined value.
+  // fields (stepie, nmip, mprven, stopcount, stoptime, ebreaks) stay 0, and
+  // cause is a defined value.
   AssertDcsrFixedFields: assert property (@(posedge clk_i) disable iff (!rst_ni)
     (dcsr_xdebugver == XDEBUGVER_STD) && (dcsr_fixed == '0) && (dcsr_cause inside {DBG_CAUSE_NONE, DBG_CAUSE_EBREAK, DBG_CAUSE_TRIGGER,
                                     DBG_CAUSE_HALTREQ, DBG_CAUSE_STEP}))

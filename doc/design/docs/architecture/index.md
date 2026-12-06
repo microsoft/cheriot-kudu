@@ -50,6 +50,9 @@ flowchart LR
 | Branch unit | Issue | Resolves branches, JAL and JALR and checks CJALR targets, in the issue cycle |
 | Complex unit | Issue | Sequences AMO instructions through the LS pipeline |
 
+See [Unsupported features](unsupported.md) for what Kudu does not
+implement, such as PMP.
+
 ## Design goals
 
 - Maintain simple pipeline semantics.

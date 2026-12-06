@@ -2,7 +2,7 @@ site_name: CHERIoT-Kudu Design Document
 site_description: Micro-architecture of the CHERIoT-Kudu dual-issue RISC-V core
 repo_url: https://github.com/microsoft/cheriot-kudu
 repo_name: microsoft/cheriot-kudu
-site_url: https://microsoft.github.io/cheriot-kudu/
+site_url: https://microsoft.github.io/cheriot-kudu/design/
 edit_uri: edit/main/doc/design/docs/
 
 theme:
@@ -56,6 +56,7 @@ nav:
       - architecture/index.md
       - Pipeline details: architecture/pipeline.md
       - Pipeline configurations: architecture/configurations.md
+      - Unsupported features: architecture/unsupported.md
   - Front end:
       - Fetch stage: frontend/fetch.md
       - IR stage: frontend/ir-stage.md

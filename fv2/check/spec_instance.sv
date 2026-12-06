@@ -133,10 +133,10 @@ for (genvar i = 1; i < 32; i++) begin : g_regs
 
   assign s0_regs[i] = s0_rd0[i] ? op2sail(s0_op.d0) :
                       s0_rd1[i] ? op2sail(s0_op.d1) :
-                      capBitsToCapability(spec0_free_regs_i[i][64], spec0_free_regs_i[i][63:0]);
+                      free2sail(spec0_free_regs_i[i]);
   assign s1_regs[i] = s1_rd0[i] ? op2sail(s1_op.d0) :
                       s1_rd1[i] ? op2sail(s1_op.d1) :
-                      capBitsToCapability(spec1_free_regs_i[i][64], spec1_free_regs_i[i][63:0]);
+                      free2sail(spec1_free_regs_i[i]);
 end
 
 ////////////////////// CSR/PC pre-state //////////////////////
@@ -165,6 +165,16 @@ assign s0_pre_mtdc      = past_valid ? past_mtdc      : dut_mtdc;
 ////////////////////// Spec instances //////////////////////
 
 // Post-state and side-effect wires of one spec instance.
+// mvendorid/marchid: Kudu returns the CHERI values only in CHERIoT pmode
+// (cs_registers.sv); E2E_RV32 builds CHERIoTEn=0.
+`ifdef E2E_RV32
+localparam logic [31:0] KMvendorId = csr_pkg::CSR_MVENDORID_VALUE;
+localparam logic [31:0] KMarchId   = csr_pkg::CSR_MARCHID_VALUE;
+`else
+localparam logic [31:0] KMvendorId = csr_pkg::CSR_MVENDORID_CHERI_VALUE;
+localparam logic [31:0] KMarchId   = csr_pkg::CSR_MARCHID_CHERI_VALUE;
+`endif
+
 `define KSPEC_DECL(N) \
   logic          s``N``_int_err; \
   logic          s``N``_mtcc_unrec; \
@@ -223,8 +233,8 @@ assign s0_pre_mtdc      = past_valid ? past_mtdc      : dut_mtdc;
     .pc_o                 (s``N``_post_pc), \
     .misa_i               (dut_misa), \
     .mip_i                (dut_mip), \
-    .mvendor_id_i         (csr_pkg::CSR_MVENDORID_CHERI_VALUE), \
-    .march_id_i           (csr_pkg::CSR_MARCHID_CHERI_VALUE), \
+    .mvendor_id_i         (KMvendorId), \
+    .march_id_i           (KMarchId), \
     .mimp_id_i            (csr_pkg::CSR_MIMPID_VALUE), \
     .mhart_id_i           (hart_id_i), \
     .mconfigptr_i         (32'h0), \

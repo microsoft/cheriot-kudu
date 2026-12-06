@@ -34,8 +34,8 @@ set order {
   R_HdMulDiv D_SbdHd R_LsqHd D_Lsq R_SbdN
   R_Cmt0Rk D_Cmt0E R_Cmt0Tl D_Cmt0 R_FinalRk R_FinalTl D_FinalE D_Final
   R_IssRk R_IssTl R_ShRk R_ShTl D_Shadow
-  R_IssRdy R_IssWr R_IssTr D_IssueE D_Issue
-  R_StepFl R_StepNl R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
+  R_IssRdy R_IssWr R_StepFl R_StepNl R_IssTr D_IssueE D_Issue
+  R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
   R_ProgSh R_ProgSt Progress
 }
 
@@ -50,7 +50,9 @@ if {[llength $helpers]} { assume -from_assert $helpers }
 
 set out [open $D/res.txt w]
 puts $out "STAGE3 PROVE NLIVE [llength $lives] NHELP [llength $helpers]"; flush $out
-set_prove_time_limit 60m
+# Per lemma. Live_D_HdMul took 3179 s on the 11-28 harness and over 3600 s
+# on the 12-04 one; a time-out cascades (the lemma is not assumed later).
+set_prove_time_limit 180m
 set_engine_mode {N AM Hp Mp B}
 foreach n $order {
   set p [lsearch -inline -regexp $lives "\\.Live_${n}\$"]

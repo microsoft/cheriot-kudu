@@ -1,0 +1,10 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p.....' },
+  { name: 'tsmap_cs_o',     wave: '01.0..' },
+  { name: 'tsmap_addr_o',   wave: 'x23x..', data: ['W0', 'W1'] },
+  {},
+  { name: 'tsmap_rdata_i',  wave: 'x.23x.', data: ['map[W0]', 'map[W1]'] }
+  ],
+  head: { text: 'Revocation map: fixed one-cycle read, no handshake', tick: 0 },
+  config: { hscale: 2 }
+}

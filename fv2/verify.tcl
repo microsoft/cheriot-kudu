@@ -37,6 +37,19 @@ clear -all
 # SYNTHESIS drops the tracer and simulation-only code; KUDU_FORMAL_RTL selects
 # the Jasper-friendly regfile read mux (as in fv/kudu.jp.f).
 set rtlDefs {+define+SYNTHESIS +define+CHERIoT +define+KUDU_FORMAL_RTL}
+# RV32 (README 4.4): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
+# plain RV32 spec (spec_build VARIANT=rv32): no CHERIoT define (RegW=32), the
+# rv32 type shim instead of ext_bounds.sv. Exclusive with IERR/DERR/REVOKE.
+set extSv $fv2Root/spec/ext_bounds.sv
+if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
+  foreach v {E2E_IERR E2E_DERR E2E_REVOKE} {
+    if {[info exists ::env($v)] && $::env($v)} {error "E2E_RV32 cannot be combined with $v"}
+  }
+  set specBld $tools/upstream_spec/out_rv32
+  set rtlDefs [lsearch -all -inline -not -exact $rtlDefs +define+CHERIoT]
+  lappend rtlDefs +define+E2E_RV32
+  set extSv $fv2Root/spec/rv32_types.sv
+}
 
 set rtlFiles {
   cheri_pkg csr_pkg super_pkg kudu_cfg_pkg
@@ -56,9 +69,9 @@ analyze -sv12 {*}$rtlDefs +incdir+$rtlRoot {*}$rtlPaths
 
 # Sail spec and its support code, in the Ibex order.
 analyze -sv12 -incdir $sailLib -incdir $specBld $specBld/ibexspec.sv
-analyze -sv12 $fv2Root/spec/stub.sv
+analyze -sv12 {*}$rtlDefs $fv2Root/spec/stub.sv
 analyze -sv12 $specBld/extracted.sv
-analyze -sv12 $fv2Root/spec/ext_bounds.sv
+analyze -sv12 $extSv
 analyze -sv12 {*}$rtlDefs $fv2Root/spec/cheri.sv
 analyze -sv12 {*}$rtlDefs $fv2Root/spec/spec_api.sv
 

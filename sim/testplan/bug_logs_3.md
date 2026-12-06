@@ -75,6 +75,7 @@ DEPCC written by the debugger survives to dret (since fixed).
 The round-10 items DS10-1..3 are not bugs against the Debug 0.13.2
 baseline. They are differences from Debug 1.0, listed separately in
 [Debug spec 1.0 compatibility](#debug-spec-10-compatibility-round-10-2026-11-30).
+DS10-1 and DS10-2 have since been fixed (2026-12-04); DS10-3 remains a note.
 
 ---
 
@@ -586,8 +587,9 @@ baseline. They are differences from Debug 1.0, listed separately in
 ## Debug spec 1.0 compatibility (round 10, 2026-11-30)
 
 The project's debug baseline is Debug spec 0.13.2, and none of the items
-below violates it. Each is a difference from the ratified Debug 1.0 spec, to
-be fixed only if the project moves to 1.0.
+below violates it. Each is a difference from the ratified Debug 1.0 spec.
+DS10-1 and DS10-2 were fixed on 2026-12-04 (`7b97011`), and
+`sim/tests_2/rtl_bug_dret_mprv` checks both; DS10-3 is a note only.
 
 - **RTL:** `4472c7f` plus uncommitted edits to `issuer.sv`, `ir_decoder.sv`
   and `dcache.sv`. None of the edits touches CSR or debug logic.
@@ -598,11 +600,14 @@ be fixed only if the project moves to 1.0.
   - 1.0 is tag `1.0` at "Set as v1.0 Ratified" (2025-02-21).
 - **References:** cheriot-ibex behaves the same way for DS10-1 and DS10-2, so
   the golden-trace diff cannot catch them. The Sail model has no debug mode.
+  Since the 2026-12-04 fix Kudu differs from cheriot-ibex here: a trace that
+  reads `mstatus` after a DRET below M with MPRV set, or `dcsr` after writing
+  `ebreaks`, will diff against an ibex golden trace (expected, not a bug).
 
 | ID | Spec change | Severity | Location | Summary | Reproducer |
 |---|---|---|---|---|---|
-| DS10-1 | 1.0 only ([#503](https://github.com/riscv/riscv-debug-spec/pull/503)) | Low (CSR-visible; no memory effect today) | `rtl/cs_registers.sv:789-791` | DRET to a privilege below M leaves `mstatus.MPRV` set | `/home/scratch/fortress/kunyanliu/rtl_review10_LGyJ8w` |
-| DS10-2 | 1.0 only ([#458](https://github.com/riscv/riscv-debug-spec/pull/458)) | Very low (debugger-visible) | `rtl/cs_registers.sv:691-715` | `dcsr.ebreaks` is writable although S-mode is not implemented | `/home/scratch/fortress/kunyanliu/dcsr_ebreaks_1130_1356` |
+| DS10-1 | 1.0 only ([#503](https://github.com/riscv/riscv-debug-spec/pull/503)) | Low (CSR-visible; no memory effect today) | `rtl/cs_registers.sv:790-796` | DRET to a privilege below M leaves `mstatus.MPRV` set (**Fixed** 2026-12-04) | `sim/tests_2/rtl_bug_dret_mprv`; `/home/scratch/fortress/kunyanliu/rtl_review10_LGyJ8w` |
+| DS10-2 | 1.0 only ([#458](https://github.com/riscv/riscv-debug-spec/pull/458)) | Very low (debugger-visible) | `rtl/cs_registers.sv:691-716` | `dcsr.ebreaks` is writable although S-mode is not implemented (**Fixed** 2026-12-04) | `sim/tests_2/rtl_bug_dret_mprv`; `/home/scratch/fortress/kunyanliu/dcsr_ebreaks_1130_1356` |
 | DS10-3 | 1.0, a matter of interpretation ([#512](https://github.com/riscv/riscv-debug-spec/pull/512)) | Very low | `rtl/cs_registers.sv:569-592`, `:629-631` | `tinfo` is not implemented (access is illegal) | `/home/scratch/fortress/kunyanliu/dcsr_ebreaks_1130_1356` |
 
 Each reproducer directory holds `main.S`, `rom.S` (debug ROM), `build.sh`,
@@ -613,9 +618,17 @@ Rebuild with `./build.sh` and run with `submit -i ./run.sh`.
 
 ### DS10-1: DRET to U-mode does not clear mstatus.MPRV
 
-- **Status:** Open. This is a Debug 1.0 compatibility gap, not a bug against
-  0.13.2.
-- **Location:** `rtl/cs_registers.sv:789-791`. DRET only sets
+- **Status:** Fixed (2026-12-04) in `7b97011`, with the suggested fix
+  below (`rtl/cs_registers.sv:790-796`). This was a Debug 1.0 compatibility
+  gap, not a bug against 0.13.2.
+  - `sim/tests_2/rtl_bug_dret_mprv` R2: after a DRET to U, `mstatus` reads
+    0x00000088 (MPRV clear) and `dcsr` 0x400000c0; R3 (DRET to M) keeps MPRV.
+    4/4 runs PASS on conf1 (CHERIoT PMODE=1 with and without wait states,
+    `simv32`, `simv` PMODE=0); all 4 FAIL R2 with the fix reverted.
+  - fcov `AssertDretMprv` (`sim/fcov/kudu_fcov_csr.sv`) checks every DRET; it
+    fires on the reverted RTL and is silent on the fixed RTL.
+  - The mini regression (25 runs) passes with the fix.
+- **Location (before the fix):** `rtl/cs_registers.sv:789-791`. DRET only sets
   `priv_lvl_d = dcsr_q.prv`. MRET (`:793-809`) also clears `mstatus.mprv`
   when `mpp != M`. cheriot-ibex has the same code
   (`cheriot-ibex/rtl/ibex_cs_registers.sv:814-816`).
@@ -650,7 +663,7 @@ Rebuild with `./build.sh` and run with `submit -i ./run.sh`.
     its loads and stores with U privilege (MPRV=1, MPP=U). The 1.0 rule
     exists to remove that hazard.
   - Until then, a debugger that sets MPRV must clear it before resuming.
-- **Suggested fix (for 1.0 only):**
+- **Fix (applied 2026-12-04):**
   ```systemverilog
   csr_restore_dret_i: begin // DRET
     priv_lvl_d = dcsr_q.prv;
@@ -663,8 +676,14 @@ Rebuild with `./build.sh` and run with `submit -i ./run.sh`.
 
 ### DS10-2: dcsr.ebreaks is writable on a hart without S-mode
 
-- **Status:** Open. This is a Debug 1.0 compatibility gap; 0.13.2 allows it.
-- **Location:** the `CSR_DCSR` write case (`rtl/cs_registers.sv:691-715`)
+- **Status:** Fixed (2026-12-04) in `7b97011`: the `CSR_DCSR` write
+  case now forces `dcsr_d.ebreaks = 1'b0` (`rtl/cs_registers.sv:710`). This
+  was a Debug 1.0 compatibility gap; 0.13.2 allows it.
+  - `sim/tests_2/rtl_bug_dret_mprv` R4 writes `ebreaks` = 1 and reads `dcsr`
+    = 0x400000c3; 4/4 runs PASS on conf1.
+  - fcov `AssertDcsrFixedFields` now includes `ebreaks`.
+- **Location (before the fix):** the `CSR_DCSR` write case
+  (`rtl/cs_registers.sv:691-715`)
   forces `zero0/1/2`, `stepie`, `nmip`, `mprven`, `stopcount` and
   `stoptime`, but not `ebreaks`. `misa.S` = 0 (`:151`).
 - **Spec:**
@@ -681,8 +700,8 @@ Rebuild with `./build.sh` and run with `submit -i ./run.sh`.
   print `W`.
 - **Impact:** none on execution, because no S-mode ebreak can occur. A 1.0
   debugger that probes `ebreaks` to detect S-mode would be misled.
-- **Suggested fix (for 1.0 only):** add `dcsr_d.ebreaks = 1'b0;` to the
-  `CSR_DCSR` write case.
+- **Fix (applied 2026-12-04):** `dcsr_d.ebreaks = 1'b0;` in the `CSR_DCSR`
+  write case.
 
 ### DS10-3: tinfo is not implemented
 
@@ -727,8 +746,8 @@ Single Step, `dcsr`, `tselect`, `tdata1-3`, `tinfo` and `mcontrol`.
 
 | Change | Kudu | Result |
 |---|---|---|
-| #503 clear MPRV on resume below M | not cleared | **DS10-1** |
-| #458 `ebreaks`/`ebreaku` WARL, `ebreaks` hard-wired 0 without S-mode | `ebreaks` writable | **DS10-2** |
+| #503 clear MPRV on resume below M | cleared (fixed 2026-12-04) | **DS10-1** (Fixed) |
+| #458 `ebreaks`/`ebreaku` WARL, `ebreaks` hard-wired 0 without S-mode | `ebreaks` hard-wired 0 (fixed 2026-12-04) | **DS10-2** (Fixed) |
 | #512 `tinfo.version` | no `tinfo` | **DS10-3** (interpretation) |
 | #405 `stopcount` hart-local | tied to 0 (allowed) | OK |
 | #421 / #449 address triggers on any accessed address | match on the instruction's PC only ("may") | OK |

@@ -1,0 +1,16 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p......' },
+  { name: 'data_req_o',     wave: '01.0...' },
+  { name: 'data_is_cap_o',  wave: 'x1.x...' },
+  { name: 'data_we_o',      wave: 'x10x...' },
+  { name: 'data_addr_o',    wave: 'x23x...', data: ['C', 'D'] },
+  { name: 'data_be_o',      wave: 'x2.x...', data: ['1111'] },
+  { name: 'data_wdata_o[64:0]', wave: 'x2x....', data: ['CAP(s)'] },
+  { name: 'data_gnt_i',     wave: '01.0...' },
+  {},
+  { name: 'data_rvalid_i',  wave: '0.1.0..' },
+  { name: 'data_rdata_i[64:0]', wave: 'x.x2x..', data: ['CAP(D)'] }
+  ],
+  head: { text: 'Data: capability store (CSC) to C, then capability load (CLC) from D', tick: 0 },
+  config: { hscale: 2 }
+}

@@ -1,0 +1,16 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p.......' },
+  { name: 'data_req_o',     wave: '01..0...' },
+  { name: 'data_we_o',      wave: 'x01.x...' },
+  { name: 'data_addr_o',    wave: 'x23.x...', data: ['A', 'B'] },
+  { name: 'data_be_o',      wave: 'x23.x...', data: ['1111', '0011'] },
+  { name: 'data_wdata_o',   wave: 'x.3.x...', data: ['WD'] },
+  { name: 'data_gnt_i',     wave: '01010...' },
+  {},
+  { name: 'data_rvalid_i',  wave: '0.10.10.' },
+  { name: 'data_rdata_i',   wave: 'x.2x....', data: ['RD(A)'] },
+  { name: 'data_err_i',     wave: '0.......' }
+  ],
+  head: { text: 'Data: word load, then a halfword store with one grant and one response wait state', tick: 0 },
+  config: { hscale: 2 }
+}

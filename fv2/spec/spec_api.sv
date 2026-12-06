@@ -17,6 +17,11 @@
 //    as mtcc_unrec_o and checked against Kudu's cheri_fatal_err_o.
 //  - No PMP regions (Kudu PMPEnable = 0): pmpcfg/pmpaddr inputs are 0.
 //  - The ReadRAM/WriteRAM meta invokes are exported (capability accesses).
+//  - E2E_RV32 (Kudu with CHERIoTEn=0): the plain RV32 spec (spec_build rv32)
+//    with the same interface. Registers, PC, mtvec and mepc are passed as
+//    addresses and returned as data capabilities (rv32_types.sv); the CHERI
+//    CSRs (MScratchC, MTDC, MSHWM, MSHWMB) pass through unchanged, and the
+//    capability, tag and revocation outputs are 0.
 
 typedef struct packed {
   logic       mie;
@@ -135,9 +140,18 @@ module kudu_spec_api (
   output logic          mem_write_cap_o
 );
 
+`ifdef E2E_RV32
 bit          wC_sail_invoke[0:0];
 logic [63:0] wC_sail_invoke_arg_0[0:0];
 t_Capability wC_sail_invoke_arg_1[0:0];
+assign wC_sail_invoke[0]       = 1'b0;
+assign wC_sail_invoke_arg_0[0] = '0;
+assign wC_sail_invoke_arg_1[0] = nullCap();
+`else
+bit          wC_sail_invoke[0:0];
+logic [63:0] wC_sail_invoke_arg_0[0:0];
+t_Capability wC_sail_invoke_arg_1[0:0];
+`endif
 bit          wX_sail_invoke[0:0];
 logic [63:0] wX_sail_invoke_arg_0[0:0];
 logic [31:0] wX_sail_invoke_arg_1[0:0];
@@ -169,12 +183,17 @@ assign mem_read_snd_addr_o = read_ram_sail_invoke_arg_1[1];
 assign read_ram_sail_invoke_ret[0] = mem_read_fst_rdata_i;
 assign read_ram_sail_invoke_ret[1] = mem_read_snd_rdata_i;
 
+`ifdef E2E_RV32
+assign mem_revoke_en_o      = 1'b0;
+assign mem_revoke_granule_o = '0;
+`else
 bit          mem_read_cap_revoked_sail_invoke[0:0];
 bit          mem_read_cap_revoked_sail_invoke_ret[0:0];
 logic [31:0] mem_read_cap_revoked_sail_invoke_arg_0[0:0];
 assign mem_revoke_en_o      = mem_read_cap_revoked_sail_invoke[0];
 assign mem_revoke_granule_o = mem_read_cap_revoked_sail_invoke_arg_0[0];
 assign mem_read_cap_revoked_sail_invoke_ret[0] = mem_revoke_i;
+`endif
 
 bit          match_reservation_sail_invoke[0:0];
 bit          match_reservation_sail_invoke_ret[0:0];
@@ -209,6 +228,11 @@ assign data_rd_err_o = '0;
 assign data_wr_err_o = '0;
 `endif
 
+`ifdef E2E_RV32
+assign mem_write_tag_o = 1'b0;
+assign mem_write_cap_o = 1'b0;
+assign mem_read_cap_o  = 1'b0;
+`else
 bit __WriteRAM_Meta_sail_invoke[0:0];
 bit __WriteRAM_Meta_sail_invoke_arg_2[0:0];
 logic [127:0] __WriteRAM_Meta_sail_invoke_arg_1[0:0];
@@ -223,6 +247,7 @@ assign __ReadRAM_Meta_sail_invoke_ret[0] = mem_read_tag_i;
 // Every Sail load reads tag metadata (checked_mem_read), so only an 8-byte
 // (capability-sized) read marks a capability load.
 assign mem_read_cap_o = __ReadRAM_Meta_sail_invoke[0] && (__ReadRAM_Meta_sail_invoke_arg_1[0] == 128'd8);
+`endif
 
 t_MainResult main_result;
 
@@ -262,6 +287,26 @@ bit          spec_mtcc_unrecoverable_out;
 assign trap_o = spec_trap_out;
 assign mtcc_unrec_o = spec_mtcc_unrecoverable_out;
 
+`ifdef E2E_RV32
+logic [31:0] x_in[31:1];
+for (genvar i = 1; i < 32; i++) begin : g_x_in
+  assign x_in[i] = regs_i[i].address;
+end
+logic [31:0] mepc_out;
+t_Mtvec      mtvec_out;
+assign spec_mtcc_unrecoverable_out = 1'b0;
+assign mepc_o      = dataCap(mepc_out);
+assign mtvec_o     = dataCap(mtvec_out.bits);
+assign pcc_o       = dataCap(pc_o);
+assign mscratchc_o = mscratchc_i;
+assign mtdc_o      = mtdc_i;
+assign mshwmb_o    = mshwmb_i;
+assign mshwm_o     = mshwm_i;
+`define KX_IN(i) x_in[i]
+`else
+`define KX_IN(i) regs_i[i]
+`endif
+
 sail_ibexspec spec_i (
     .cur_inst_in(insn_bits),
     .cur_inst_out(),
@@ -283,8 +328,13 @@ sail_ibexspec spec_i (
     .medeleg_out(),
     .menvcfg_in('{bits: 32'h0}),
     .menvcfg_out(),
+`ifdef E2E_RV32
+    .mepc_in(mepc_i.address),
+    .mepc_out,
+`else
     .MEPCC_in(mepc_i),
     .MEPCC_out(mepc_o),
+`endif
     .mhartid_in(mhart_id_i),
     .mhartid_out(),
     .mideleg_in(),
@@ -301,8 +351,10 @@ sail_ibexspec spec_i (
     .mip_out(),
     .spec_trap_in(1'b0),
     .spec_trap_out,
+`ifndef E2E_RV32
     .spec_mtcc_unrecoverable_in(1'b0),
     .spec_mtcc_unrecoverable_out,
+`endif
     .spec_internal_error_in(1'b0),
     .spec_internal_error_out,
     .spec_not_implemented_in(1'b0),
@@ -311,10 +363,12 @@ sail_ibexspec spec_i (
     .misa_out(),
     .mscratch_in(mscratch_i),
     .mscratch_out(mscratch_o),
+`ifndef E2E_RV32
     .MScratchC_in(mscratchc_i),
     .MScratchC_out(mscratchc_o),
     .MTDC_in(mtdc_i),
     .MTDC_out(mtdc_o),
+`endif
     .mstatus_in('{bits:
         (32'(mstatus_i.mie)  << 3) |
         (32'(mstatus_i.mpie) << 7) |
@@ -327,22 +381,31 @@ sail_ibexspec spec_i (
     .mstatush_out(),
     .mtval_in(mtval_i),
     .mtval_out(mtval_o),
+`ifdef E2E_RV32
+    .mtvec_in('{bits: mtvec_i.address}),
+    .mtvec_out,
+`else
     .MTCC_in(mtvec_i),
     .MTCC_out(mtvec_o),
     .MSHWMB_in(mshwmb_i),
     .MSHWMB_out(mshwmb_o),
     .MSHWM_in(mshwm_i),
     .MSHWM_out(mshwm_o),
+`endif
     .mvendorid_in(mvendor_id_i),
     .mvendorid_out(),
     .nextPC_in(nextpc_i),
     .nextPC_out(pc_o),
+`ifndef E2E_RV32
     .nextPCC_in(pcc_i),
     .nextPCC_out(pcc_o),
+`endif
     .PC_in(pc_i),
     .PC_out(),
+`ifndef E2E_RV32
     .PCC_in(pcc_i),
     .PCC_out(),
+`endif
     .mseccfg_in('{bits: mseccfg_i}),
     .mseccfg_out,
     .mseccfgh_in(32'h0),
@@ -371,67 +434,67 @@ sail_ibexspec spec_i (
     .stvec_out(),
     .tselect_in(),
     .tselect_out(),
-    .x1_in(regs_i[1]),
+    .x1_in(`KX_IN(1)),
     .x1_out(),
-    .x2_in(regs_i[2]),
+    .x2_in(`KX_IN(2)),
     .x2_out(),
-    .x3_in(regs_i[3]),
+    .x3_in(`KX_IN(3)),
     .x3_out(),
-    .x4_in(regs_i[4]),
+    .x4_in(`KX_IN(4)),
     .x4_out(),
-    .x5_in(regs_i[5]),
+    .x5_in(`KX_IN(5)),
     .x5_out(),
-    .x6_in(regs_i[6]),
+    .x6_in(`KX_IN(6)),
     .x6_out(),
-    .x7_in(regs_i[7]),
+    .x7_in(`KX_IN(7)),
     .x7_out(),
-    .x8_in(regs_i[8]),
+    .x8_in(`KX_IN(8)),
     .x8_out(),
-    .x9_in(regs_i[9]),
+    .x9_in(`KX_IN(9)),
     .x9_out(),
-    .x10_in(regs_i[10]),
+    .x10_in(`KX_IN(10)),
     .x10_out(),
-    .x11_in(regs_i[11]),
+    .x11_in(`KX_IN(11)),
     .x11_out(),
-    .x12_in(regs_i[12]),
+    .x12_in(`KX_IN(12)),
     .x12_out(),
-    .x13_in(regs_i[13]),
+    .x13_in(`KX_IN(13)),
     .x13_out(),
-    .x14_in(regs_i[14]),
+    .x14_in(`KX_IN(14)),
     .x14_out(),
-    .x15_in(regs_i[15]),
+    .x15_in(`KX_IN(15)),
     .x15_out(),
-    .x16_in(regs_i[16]),
+    .x16_in(`KX_IN(16)),
     .x16_out(),
-    .x17_in(regs_i[17]),
+    .x17_in(`KX_IN(17)),
     .x17_out(),
-    .x18_in(regs_i[18]),
+    .x18_in(`KX_IN(18)),
     .x18_out(),
-    .x19_in(regs_i[19]),
+    .x19_in(`KX_IN(19)),
     .x19_out(),
-    .x20_in(regs_i[20]),
+    .x20_in(`KX_IN(20)),
     .x20_out(),
-    .x21_in(regs_i[21]),
+    .x21_in(`KX_IN(21)),
     .x21_out(),
-    .x22_in(regs_i[22]),
+    .x22_in(`KX_IN(22)),
     .x22_out(),
-    .x23_in(regs_i[23]),
+    .x23_in(`KX_IN(23)),
     .x23_out(),
-    .x24_in(regs_i[24]),
+    .x24_in(`KX_IN(24)),
     .x24_out(),
-    .x25_in(regs_i[25]),
+    .x25_in(`KX_IN(25)),
     .x25_out(),
-    .x26_in(regs_i[26]),
+    .x26_in(`KX_IN(26)),
     .x26_out(),
-    .x27_in(regs_i[27]),
+    .x27_in(`KX_IN(27)),
     .x27_out(),
-    .x28_in(regs_i[28]),
+    .x28_in(`KX_IN(28)),
     .x28_out(),
-    .x29_in(regs_i[29]),
+    .x29_in(`KX_IN(29)),
     .x29_out(),
-    .x30_in(regs_i[30]),
+    .x30_in(`KX_IN(30)),
     .x30_out(),
-    .x31_in(regs_i[31]),
+    .x31_in(`KX_IN(31)),
     .x31_out(),
 
     .wX_sail_invoke,
@@ -439,10 +502,12 @@ sail_ibexspec spec_i (
     .wX_sail_invoke_arg_0,
     .wX_sail_invoke_arg_1,
 
+`ifndef E2E_RV32
     .wC_sail_invoke,
     .wC_sail_invoke_ret(),
     .wC_sail_invoke_arg_0,
     .wC_sail_invoke_arg_1,
+`endif
 
     .write_ram_sail_invoke,
     .write_ram_sail_invoke_ret(),
@@ -456,9 +521,11 @@ sail_ibexspec spec_i (
     .read_ram_sail_invoke_arg_0(),
     .read_ram_sail_invoke_arg_1,
 
+`ifndef E2E_RV32
     .mem_read_cap_revoked_sail_invoke,
     .mem_read_cap_revoked_sail_invoke_ret,
     .mem_read_cap_revoked_sail_invoke_arg_0,
+`endif
 
     .match_reservation_sail_invoke,
     .match_reservation_sail_invoke_ret,
@@ -477,6 +544,7 @@ sail_ibexspec spec_i (
     .data_wr_err_sail_invoke_arg_0,
 `endif
 
+`ifndef E2E_RV32
     .__ReadRAM_Meta_sail_invoke,
     .__ReadRAM_Meta_sail_invoke_ret,
     .__ReadRAM_Meta_sail_invoke_arg_0(),
@@ -486,6 +554,7 @@ sail_ibexspec spec_i (
     .__WriteRAM_Meta_sail_invoke_arg_0(),
     .__WriteRAM_Meta_sail_invoke_arg_1,
     .__WriteRAM_Meta_sail_invoke_arg_2,
+`endif
 
     .main_result(main_result),
     .insn_bits(insn_bits),
@@ -497,5 +566,7 @@ assign int_err_o = spec_i.sail_reached_unreachable |
                    (main_result != MAINRES_OK) |
                    spec_internal_error_out |
                    spec_not_implemented_out;
+
+`undef KX_IN
 
 endmodule

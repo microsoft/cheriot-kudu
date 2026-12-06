@@ -42,6 +42,23 @@ function automatic t_Capability nullCap();
   return dataCap(32'h0);
 endfunction
 
+`ifdef E2E_RV32
+// E2E_RV32 (rv32_types.sv): every register, PC and CSR value is a data
+// capability on both sides, so only addresses are compared. The rv32 spec has
+// no capability decoder (encCapabilityToCapability, capBitsToCapability).
+function automatic t_Capability encodeDecodePermsOf(t_Capability capability);
+  return capability;
+endfunction
+
+function automatic t_Capability regcap2sail(cheri_pkg::reg_cap_t c, logic [31:0] address);
+  return dataCap(address);
+endfunction
+
+// Memory values ({tag, 64 bits}): no tags exist, the low word is the value.
+function automatic t_Capability capBitsToCapability(bit t, logic [63:0] c);
+  return dataCap(c[31:0]);
+endfunction
+`else
 // Sail register writes of capabilities go through the compressed-permission
 // encoding, as in the Ibex harness.
 function automatic t_Capability encodeDecodePermsOf(t_Capability capability);
@@ -65,6 +82,7 @@ function automatic t_Capability regcap2sail(cheri_pkg::reg_cap_t c, logic [31:0]
   s.T = c.top9;
   return s;
 endfunction
+`endif
 
 function automatic t_Capability fullcap2sail(cheri_pkg::full_cap_t f, logic [31:0] address);
   return regcap2sail(cheri_pkg::reg_cap_t'(f[cheri_pkg::RegCapW-1:0]), address);
@@ -105,7 +123,7 @@ function automatic logic cap_well_formed(t_Capability c);
 endfunction
 
 // Field-wise equality, not relying on unpacked-struct ==.
-function automatic logic cap_eq_noaddr(t_Capability a, t_Capability b);
+function automatic logic cap_fields_eq(t_Capability a, t_Capability b);
   return (a.B == b.B) && (a.E == b.E) && (a.T == b.T) &&
          (a.access_system_regs == b.access_system_regs) &&
          (a.zglobal == b.zglobal) && (a.otype == b.otype) &&
@@ -120,6 +138,16 @@ function automatic logic cap_eq_noaddr(t_Capability a, t_Capability b);
          (a.permit_store_local_cap == b.permit_store_local_cap) &&
          (a.permit_unseal == b.permit_unseal) &&
          (a.reserved == b.reserved) && (a.tag == b.tag);
+endfunction
+
+// E2E_RV32: every value is a data capability on both sides (inv.sv
+// Inv_B_Rv32DCap), so only the address carries information.
+function automatic logic cap_eq_noaddr(t_Capability a, t_Capability b);
+`ifdef E2E_RV32
+  return 1'b1;
+`else
+  return cap_fields_eq(a, b);
+`endif
 endfunction
 
 function automatic logic cap_eq(t_Capability a, t_Capability b);

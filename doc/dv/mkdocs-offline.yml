@@ -1,0 +1,7 @@
+INHERIT: mkdocs.yml
+site_dir: site_offline
+plugins:
+  - search
+  - offline
+  - glightbox:
+      zoomable: true

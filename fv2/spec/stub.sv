@@ -106,7 +106,13 @@ function automatic sail_unit sail_platform_write_mem_ea(
 ); return SAIL_UNIT; endfunction
 function automatic logic[15:0] sail_plat_get_16_random_bits(sail_unit u); return 0; endfunction
 function automatic logic sail_plat_htif_tohost(sail_unit u); return 0; endfunction
+// Kudu (issuer.sv) writes the illegal instruction's bits to mtval only
+// outside CHERIoT mode.
+`ifdef E2E_RV32
+function automatic logic sail_plat_mtval_has_illegal_inst_bits(sail_unit u); return 1; endfunction
+`else
 function automatic logic sail_plat_mtval_has_illegal_inst_bits(sail_unit u); return 0; endfunction
+`endif
 function automatic logic[31:0] sail_plat_ram_base(sail_unit u); return 0; endfunction
 function automatic logic[31:0] sail_plat_ram_size(sail_unit u); return 0; endfunction
 function automatic logic[31:0] sail_plat_rom_base(sail_unit u); return 0; endfunction

@@ -1,0 +1,15 @@
+{ signal: [
+  { name: 'clk_i',            wave: 'p...|...' },
+  { name: 'data_req_o',       wave: '010.|10.' },
+  { name: 'data_we_o',        wave: 'x0x.|1x.' },
+  { name: 'data_amo_flag_o',  wave: 'x2x.|3x.', data: ['0001 (LR)', '0010 (SC)'] },
+  { name: 'data_addr_o',      wave: 'x2x.|2x.', data: ['A', 'A'] },
+  { name: 'data_gnt_i',       wave: '010.|10.' },
+  {},
+  { name: 'data_rvalid_i',    wave: '0.10|.10' },
+  { name: 'data_rdata_i',     wave: 'x.2x|...', data: ['RD(A)'] },
+  { name: 'data_sc_fail_i',   wave: 'x...|.2x', data: ['0 / 1'] }
+  ],
+  head: { text: 'Data: LR.W then SC.W to the same word', tick: 0 },
+  config: { hscale: 2 }
+}

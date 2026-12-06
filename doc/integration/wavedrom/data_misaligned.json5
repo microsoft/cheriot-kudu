@@ -1,0 +1,14 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p......' },
+  { name: 'data_req_o',     wave: '01.0...' },
+  { name: 'data_we_o',      wave: 'x0.x...' },
+  { name: 'data_addr_o',    wave: 'x23x...', data: ['A', 'A+4'] },
+  { name: 'data_be_o',      wave: 'x23x...', data: ['1110', '0001'] },
+  { name: 'data_gnt_i',     wave: '01.0...' },
+  {},
+  { name: 'data_rvalid_i',  wave: '0.1.0..' },
+  { name: 'data_rdata_i',   wave: 'x.23x..', data: ['RD(A)', 'RD(A+4)'] }
+  ],
+  head: { text: 'Data: misaligned word load from A+1, split into two word accesses', tick: 0 },
+  config: { hscale: 2 }
+}

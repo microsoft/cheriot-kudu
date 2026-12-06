@@ -1,0 +1,13 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p....' },
+  { name: 'data_req_o',     wave: '010..' },
+  { name: 'data_addr_o',    wave: 'x2x..', data: ['A'] },
+  { name: 'data_gnt_i',     wave: '010..' },
+  {},
+  { name: 'data_rvalid_i',  wave: '0.10.' },
+  { name: 'data_err_i',     wave: '0.10.' },
+  { name: 'data_rdata_i',   wave: 'x....' }
+  ],
+  head: { text: 'Data: bus error response', tick: 0 },
+  config: { hscale: 2 }
+}

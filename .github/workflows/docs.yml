@@ -1,14 +1,20 @@
-name: Design document
+name: Design, verification and integration documents
 
 on:
   push:
     branches: [main]
     paths:
       - "doc/design/**"
+      - "doc/dv/**"
+      - "doc/integration/**"
+      - "doc/index.html"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "doc/design/**"
+      - "doc/dv/**"
+      - "doc/integration/**"
+      - "doc/index.html"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -22,22 +28,31 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: doc/design
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: doc/design/requirements.txt
-      - run: pip install -r requirements.txt
-      - run: mkdocs build --strict
+          cache-dependency-path: |
+            doc/design/requirements.txt
+            doc/dv/requirements.txt
+            doc/integration/requirements.txt
+      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt -r doc/integration/requirements.txt
+      # Published layout: /design/ (design document), /dv/ (verification
+      # document), /integration/ (integration guide), and a root page that
+      # redirects to /design/.
+      - run: mkdocs build --strict -d ../../_site/design
+        working-directory: doc/design
+      - run: mkdocs build --strict -d ../../_site/dv
+        working-directory: doc/dv
+      - run: mkdocs build --strict -d ../../_site/integration
+        working-directory: doc/integration
+      - run: cp doc/index.html _site/index.html
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: doc/design/site
+          path: _site
 
   deploy:
     if: github.event_name != 'pull_request'

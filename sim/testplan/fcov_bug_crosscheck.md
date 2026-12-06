@@ -513,8 +513,8 @@ guarantees the stimulus; the wrong cause is caught by the trace diff.
 ## 8. Formal verification of the fcov SVAs (2026-11-14)
 
 The SVAs added here were proven with JasperGold through the new
-[fv/fv_kudu_fcov.tcl](../../fv/fv_kudu_fcov.tcl) flow (see
-[sim/fv/README.md](../fv/README.md)).
+[fv1/fv_kudu_fcov.tcl](../../fv1/fv_kudu_fcov.tcl) flow (see
+[fv1/README.md](../../fv1/README.md)).
 It found two RTL bugs, logged in [bug_logs_3.md](bug_logs_3.md) with
 directed reproducers in `sim/tests_2`:
 

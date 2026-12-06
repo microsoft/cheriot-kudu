@@ -14,7 +14,11 @@ RTL = SUPER + "/rtl"
 FV2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # -DE2E_IERR (instruction-bus errors) needs the spec with fetch_bus_err.
 # -DE2E_DERR (data-bus errors) needs the spec with data_rd_err/data_wr_err.
-SPEC = T + "/upstream_spec/" + ("out_derr" if "-DE2E_DERR" in sys.argv[1:] else
+# -DE2E_RV32 (Kudu with CHERIoTEn=0) needs the plain RV32 spec, no CHERIoT
+# define (super_pkg 32-bit registers) and rv32_types.sv instead of ext_bounds.sv.
+RV32 = "-DE2E_RV32" in sys.argv[1:]
+SPEC = T + "/upstream_spec/" + ("out_rv32" if RV32 else
+                                "out_derr" if "-DE2E_DERR" in sys.argv[1:] else
                                 "out_ierr" if "-DE2E_IERR" in sys.argv[1:] else "out")
 
 rtl_files = """cheri_pkg csr_pkg super_pkg kudu_cfg_pkg dual_fifo stage_fifo wt_fifo
@@ -28,14 +32,14 @@ files = [f"{RTL}/{f}.sv" for f in rtl_files] + [
     f"{SPEC}/ibexspec.sv",
     f"{FV2}/spec/stub.sv",
     f"{SPEC}/extracted.sv",
-    f"{FV2}/spec/ext_bounds.sv",
+    f"{FV2}/spec/rv32_types.sv" if RV32 else f"{FV2}/spec/ext_bounds.sv",
     f"{FV2}/spec/cheri.sv",
     f"{FV2}/spec/spec_api.sv",
     f"{FV2}/check/top.sv",
 ]
 incs = [RTL, f"{T}/src/sail/lib/sv", SPEC, f"{FV2}/spec", f"{FV2}/check"]
 
-args = ["slang", "--single-unit", "-DSYNTHESIS=1", "-DCHERIoT=1", "-DKUDU_FORMAL_RTL=1",
+args = ["slang", "--single-unit", "-DSYNTHESIS=1"] + ([] if RV32 else ["-DCHERIoT=1"]) + ["-DKUDU_FORMAL_RTL=1",
         "--top", "kudu_e2e_top", "--error-limit=1000", "--allow-hierarchical-const", "--allow-genblk-reference",
         "--ignore-unknown-modules"]
 # extra defines from the command line, e.g. -DE2E_LIVE -DE2E_LIVE_NATIVE (stage 3)

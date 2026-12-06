@@ -6,11 +6,11 @@
 # Build the formal SV spec of the CHERIoT Sail model (README.md §8.1) and
 # check it against spec_sha256.txt.
 #
-# Usage: build_spec.sh [--check] [base|ierr|derr ...]   (default: all three)
+# Usage: build_spec.sh [--check] [base|ierr|derr|rv32 ...]   (default: all four)
 #   E2E_TOOLS must be set (spec_build/env.sh, setup_tools.sh).
 #   Each variant is built in a fresh work directory under $F
 #   ($E2E_TOOLS/upstream_spec) with Makefile VARIANT=<v> and installed into
-#   $F/out (base), $F/out_ierr or $F/out_derr, which verify.tcl and the flow
+#   $F/out (base), $F/out_ierr, $F/out_derr or $F/out_rv32, which verify.tcl and the flow
 #   templates read. A variant whose output does not match spec_sha256.txt is
 #   not installed (the work directory is kept for inspection).
 #   --check only verifies the installed outputs and the Sail SV library.
@@ -34,11 +34,11 @@ check=0; variants=()
 for a in "$@"; do
   case "$a" in
     --check) check=1 ;;
-    base|ierr|derr) variants+=("$a") ;;
+    base|ierr|derr|rv32) variants+=("$a") ;;
     *) sed -n 6,21p "$0"; exit 1 ;;
   esac
 done
-[ ${#variants[@]} -gt 0 ] || variants=(base ierr derr)
+[ ${#variants[@]} -gt 0 ] || variants=(base ierr derr rv32)
 
 outdir() { [ "$1" = base ] && echo "$F/out" || echo "$F/out_$1"; }
 hash() { sha256sum < "$1" | cut -d' ' -f1; }
@@ -79,7 +79,7 @@ sub=$(git -C "$LOWRISC_CHERIOT_SAIL_SRC/sail-riscv" rev-parse HEAD)
 for v in "${variants[@]}"; do
   echo; echo "=== variant $v"
   W=$(mktemp -d "$F/work_${v}_XXXXXX")
-  cp -r "$SB/Makefile" "$SB/Sources.mk" "$SB/spec" "$W/"
+  cp -r "$SB/Makefile" "$SB/Sources.mk" "$SB/Sources_rv32.mk" "$SB/spec" "$W/"
   if ! (cd "$W" && /usr/bin/time -v -o "$W/time.log" \
           make sv VARIANT="$v" LOWRISC_CHERIOT_SAIL_SRC="$LOWRISC_CHERIOT_SAIL_SRC" > "$W/sail.log" 2>&1); then
     echo "  build FAILED, see $W/sail.log"; fail=1; continue

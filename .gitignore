@@ -425,4 +425,10 @@ FodyWeavers.xsd
 /sim/run_dii/bin
 /sim/run_dii/results/
 /sim/run/bin
+/sim/run/csrc
+/sim/run/simv*
+/sim/run/*.fsdb
+/sim/run/*.key
+/sim/run/*.h
+
 
