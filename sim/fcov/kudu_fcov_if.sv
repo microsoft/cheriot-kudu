@@ -989,6 +989,10 @@ module kudu_sva_if
       sd_q     <= sd_d;
       sd_cnt_q <= sd_cnt_d;
       if (branch_req) sd_ok_q <= ~ff_apply_alt;
+      // X instruction data (e.g. a bus-error response) makes the advance
+      // unknown, and the RTL then pops by an arbitrary amount: stop checking
+      // the window until the next redirect resynchronises the model.
+      else if ($isunknown(adv)) sd_ok_q <= 1'b0;
     end
   end
 
