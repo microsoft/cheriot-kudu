@@ -65,4 +65,3 @@ nav:
   - Memory map requirements: memory-map.md
   - Configuration: config.md
   - Files, defines and synthesis: files-build.md
-  - Verification status: verification.md
