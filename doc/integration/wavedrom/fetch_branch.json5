@@ -1,0 +1,14 @@
+{ signal: [
+  { name: 'clk_i',            wave: 'p.......' },
+  { name: 'branch (internal)', wave: '0.10....' },
+  {},
+  { name: 'instr_req_o',      wave: '1....0..' },
+  { name: 'instr_addr_o',     wave: '23..4x..', data: ['A+8', 'A+16', 'B'] },
+  { name: 'instr_gnt_i',      wave: '10.1.0..' },
+  {},
+  { name: 'instr_rvalid_i',   wave: '0.101010' },
+  { name: 'instr_rdata_i',    wave: 'x.2x3x4x', data: ['D(A+8)', 'D(A+16)', 'D(B)'] }
+  ],
+  head: { text: 'Fetch: a branch does not cancel bus requests', tick: 0 },
+  config: { hscale: 2 }
+}

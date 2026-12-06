@@ -1,0 +1,13 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p.......' },
+  { name: 'instr_req_o',    wave: '01....0.' },
+  { name: 'instr_addr_o',   wave: 'x234.5x.', data: ['A', 'A+8', 'A+16', 'A+24'] },
+  { name: 'instr_gnt_i',    wave: '01.01.0.' },
+  {},
+  { name: 'instr_rvalid_i', wave: '0.1.01.0' },
+  { name: 'instr_rdata_i',  wave: 'x.23x45x', data: ['D(A)', 'D(A+8)', 'D(A+16)', 'D(A+24)'] },
+  { name: 'instr_err_i',    wave: '0.......' }
+  ],
+  head: { text: 'Fetch: pipelined requests, one grant wait state, one-cycle responses', tick: 0 },
+  config: { hscale: 2 }
+}

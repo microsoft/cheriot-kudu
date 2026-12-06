@@ -1,0 +1,12 @@
+{ signal: [
+  { name: 'clk_i',          wave: 'p.........' },
+  { name: 'instr_req_o',    wave: '01..0.....' },
+  { name: 'instr_addr_o',   wave: 'x234x.....', data: ['A', 'A+8', 'A+16'] },
+  { name: 'instr_gnt_i',    wave: '01..0.....' },
+  {},
+  { name: 'instr_rvalid_i', wave: '0....1..0.' },
+  { name: 'instr_rdata_i',  wave: 'x....234x.', data: ['D(A)', 'D(A+8)', 'D(A+16)'] }
+  ],
+  head: { text: 'Fetch: up to PrefetchDepth (here 3) requests outstanding, responses in order', tick: 0 },
+  config: { hscale: 2 }
+}

@@ -23,8 +23,8 @@ ignore writes.
 
 | Build | Reset value | Writable mask |
 |---|---|---|
-| CFG1 / CFG1x / CFG3, CHERIoT built in | 0x6F | 0x7F |
-| CFG1 / CFG1x / CFG3, RV32 only | 0x2F | 0x3F |
+| CFG1 / CFG3, CHERIoT built in | 0x6F | 0x7F |
+| CFG1 / CFG3, RV32 only | 0x2F | 0x3F |
 | CFG2, CHERIoT built in | 0x6C | 0x7C |
 | CFG2, RV32 only | 0x2C | 0x3C |
 

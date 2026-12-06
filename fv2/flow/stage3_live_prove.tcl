@@ -34,8 +34,8 @@ set order {
   R_HdMulDiv D_SbdHd R_LsqHd D_Lsq R_SbdN
   R_Cmt0Rk D_Cmt0E R_Cmt0Tl D_Cmt0 R_FinalRk R_FinalTl D_FinalE D_Final
   R_IssRk R_IssTl R_ShRk R_ShTl D_Shadow
-  R_IssRdy R_IssWr R_IssTr D_IssueE D_Issue
-  R_StepFl R_StepNl R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
+  R_IssRdy R_IssWr R_StepFl R_StepNl R_IssTr D_IssueE D_Issue
+  R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
   R_ProgSh R_ProgSt Progress
 }
 

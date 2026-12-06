@@ -59,7 +59,8 @@ foreach {name sig asm want} $mutants {
     # exceed the largest bound in $want (D_WCmplx/D_Cpx 32; D_SbdHd 96 is
     # out of reach, so those mutants rely on the unit lemma)
     set_max_trace_length 80
-    set_prove_time_limit 120m
+    # CmplxNoDone needs about 8800 s (D_WCmplx cex at depth 41, 11-28 and 12-05)
+    set_prove_time_limit 240m
     set_engine_mode {B Ht AM N}
     set t0 [exec date +%s]
     prove -property $props

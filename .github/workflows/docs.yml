@@ -1,4 +1,4 @@
-name: Design and verification documents
+name: Design, verification and integration documents
 
 on:
   push:
@@ -6,12 +6,14 @@ on:
     paths:
       - "doc/design/**"
       - "doc/dv/**"
+      - "doc/integration/**"
       - "doc/index.html"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "doc/design/**"
       - "doc/dv/**"
+      - "doc/integration/**"
       - "doc/index.html"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -35,13 +37,17 @@ jobs:
           cache-dependency-path: |
             doc/design/requirements.txt
             doc/dv/requirements.txt
-      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt
+            doc/integration/requirements.txt
+      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt -r doc/integration/requirements.txt
       # Published layout: /design/ (design document), /dv/ (verification
-      # document), and a root page that redirects to /design/.
+      # document), /integration/ (integration guide), and a root page that
+      # redirects to /design/.
       - run: mkdocs build --strict -d ../../_site/design
         working-directory: doc/design
       - run: mkdocs build --strict -d ../../_site/dv
         working-directory: doc/dv
+      - run: mkdocs build --strict -d ../../_site/integration
+        working-directory: doc/integration
       - run: cp doc/index.html _site/index.html
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3

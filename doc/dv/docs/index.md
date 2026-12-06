@@ -2,8 +2,9 @@
 
 This document is the entry point to the design verification (DV) of
 CHERIoT-Kudu. It summarises the strategy, the environments, the test and
-coverage plans, the formal work, the bug records and the current status, and
-links to the detailed source documents in the repository. The source
+coverage plans, the formal work, the bug records and the
+[current status](status/index.md), and links to the detailed source
+documents in the repository. The source
 documents remain authoritative; these pages are an index and a summary.
 
 The micro-architecture is described in the companion
@@ -20,17 +21,6 @@ The micro-architecture is described in the companion
 | End-to-end formal | Sail-to-Kudu trace equivalence, bounded, inductive and liveness stages | [fv2 end-to-end proof](formal/fv2.md) |
 | FPGA/emulation | System software on CHERIoT-SAFE (planned) | [Verification strategy](strategy.md) |
 
-## Current status
-
-Snapshot as of 2026-12-04; see [Status and next steps](status.md) for details.
-
-| Item | Status |
-|---|---|
-| Full regression (345 runs) | 338 PASS, 7 XFAIL (open or deferred bugs), 0 FAIL |
-| Bugs KUDU-001 to KUDU-077 | 68 fixed, 2 open, 3 deferred, 3 waived, 1 not a bug |
-| fcov SVAs (fv1) | All proven on KuduCfg1, both pmodes, except one waived CEX (INT-3) |
-| End-to-end FV (fv2) | Stages 1–3 closed for KuduCfg1 under stated assumptions; RV32 build closed; round c3 in progress |
-
 ## How this document is organised
 
 - **Verification strategy**: the three complementary methods and the draft
@@ -42,7 +32,7 @@ Snapshot as of 2026-12-04; see [Status and next steps](status.md) for details.
 - **Formal verification**: the fv1 property flows, the fv2 end-to-end proof,
   block proofs, mutation testing, counterexample triage and the FV reviews.
 - **Bugs and issues**: the bug logs and the integration issues.
-- **Status and next steps**: the current results and the open work.
+- **Status**: the current results, and the known gaps and next steps.
 - **Source document index**: every source document, with a one-line summary.
 
 ## Related resources

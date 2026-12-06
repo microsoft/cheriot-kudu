@@ -75,5 +75,7 @@ nav:
   - Bugs and issues:
       - bugs/index.md
       - Integration issues: bugs/integration.md
-  - Status and next steps: status.md
+  - Status:
+      - Current status: status/index.md
+      - Known gaps and next steps: status/next-steps.md
   - Source document index: sources.md

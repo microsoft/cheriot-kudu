@@ -8,12 +8,11 @@ commit) is the same in every configuration.
 ## How a configuration is selected
 
 Configuration is a single struct, not a set of module parameters.
-**rtl/kudu_cfg_pkg.sv** defines the type **kudu_cfg_t** and four constants:
+**rtl/kudu_cfg_pkg.sv** defines the type **kudu_cfg_t** and the predefined configurations:
 
 | Constant | Stages | Front-end stages (IF rdata – s0 – s1) | Notes |
 |---|---|---|---|
 | **KuduCfg1** | 5 | 1-0-1 | Default |
-| **KuduCfg1x** | 5 | 1-0-1 | KuduCfg1 with CJALRErrEn = 0 (CHERIoT 1.0 compatible) |
 | **KuduCfg2** | 4 | 0-1-0 | Shortest pipeline |
 | **KuduCfg3** | 6 | 1-1-1 | Most timing slack |
 

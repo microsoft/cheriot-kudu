@@ -6,7 +6,7 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). In progress 2026-12-04 (round c3): stage 3 with E2E_IERR, and stages 2 and 3 of the default build rerun on the current harness. Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). Round c3 (2026-12-04..06, current harness, §5.3): stage 2 of the default build re-closed; stage 3 3a clean and 3c 4/4 killed (default), with E2E_IERR 3a clean and 3c 3/4 (CmplxNoDone pending); 3b 49/56 lemmas proven (default) and 47/56 (E2E_IERR), the rest pending on the R_IssTr induction step. Data-bus errors (E2E_DERR) and revocation (E2E_REVOKE) remain bounded checking only; closing them is deferred (§6.1). Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
 or of fv1/ (the per-module and fcov FV flows, see fv1/README.md).
 
 ## 1. Toolchain
@@ -817,7 +817,7 @@ that hangs passes it vacuously. Stage 3 shows that Kudu keeps stepping.
 granted within 4 cycles, data requests within 2, each grant gets one
 response in the next cycle, interrupt lines stay up until taken, and there
 is no debug and no bus error (with E2E_IERR, instruction-bus errors are
-allowed; the stage-3 rerun under it, round c3, is in progress 2026-12-04). So every liveness property can be stated as
+allowed; see the round c3 status below). So every liveness property can be stated as
 bounded response ("within B cycles"), i.e. as a safety property over a
 saturating harness counter, and proven with the stage-1/2 machinery. The
 unbounded forms (s_eventually, +define+E2E_LIVE_NATIVE) are kept for
@@ -919,7 +919,30 @@ Plan:
   Live_Wake/Live_Irq (a line that drops before it is taken), and derive the
   spec mip from the irq_* inputs rather than from Kudu.
 
-Status (2026-11-28):
+Status (2026-12-06, round c3, current harness; runs in
+$E2E_TOOLS/kudu_e2e/c3_20261204_1520{d,i}_*, d = default build, i =
+E2E_IERR):
+
+- Stage 2 prerequisite (default build): L0 (34 + 38 proven, 400 + 395
+  step-pass), L1 (2 + 54), L2 (6 step-pass) and base (96 proven, 4
+  covered, 0 cex) all clean, so the default build is re-closed on the
+  current harness (with E2E_IERR it was closed 2026-12-02).
+- 3a: no cex in either build (8 covers hit in default, 6 with E2E_IERR).
+- 3c: default 4/4 killed (CmplxNoDone via D_WCmplx @41 at 14468 s, close
+  to the 240 min limit). E2E_IERR: TrvkStuck, LsuNoResp and NoWake
+  killed; CmplxNoDone undetermined at depth 41 after 240 min, rerun as
+  i_s3c_cpx2 (D_WCmplx only, 600 min) pending.
+- 3b: proven in order (resumed with the earlier proven lemmas assumed,
+  which is sound on the same build): default 49/56, E2E_IERR 47/56.
+  Live_D_HdMul needs 2451-4202 s (hence the 180 min limit). Live_R_IssTr
+  stays undetermined (depth 77, 180 min) even with R_StepFl/R_StepNl
+  assumed, so D_IssueE, D_Issue, R_StepRk, StepK and Irq (and
+  Progress) are open by cascade. As on 11-28 it is being closed with a
+  2-induction step ({d,i}_s3tr: free initial state, all asserts assumed
+  for 2 cycles, trace length 3), followed by a run that assumes R_IssTr
+  and proves the remaining lemmas.
+
+Earlier status (2026-11-28, 11-28 harness):
 
 - 3a done: 20/20 Live_* with no cex to depth 24 (s3bmc_20261127_162144),
   after the D_TrvkO fix; 10 of 23 covers hit (most B/2 targets lie beyond
@@ -1008,7 +1031,7 @@ Environment:
 |---|---|---|---|
 | Bus timing | Env_*GntReq/GntWithin/Rsp (top.sv), bounds E2E_*GNT_MAX/E2E_*RSP_MAX | each proof covers one fixed set of bounds; grant delay is 0-3 (fetch) and 0-1 (data, default) and the response comes 1..*RSP_MAX cycles after the grant. Stage 2 is closed at RSP=1 and 2 and at DGNT_MAX=2; stage 3 has been run only at the defaults; longer delays are unexplored | partly closed (review 1 gap 2) |
 | No data-bus errors | Env_NoDataErr (default build) | load/store/AMO bus access faults are not verified by stages 1-3 | E2E_DERR model (§4.4), bounded checking only |
-| No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified by the default build | removed by E2E_IERR (§4.4): stages 1 and 2 closed 2026-12-02, stage 3 in progress |
+| No instruction-bus errors | Env_NoInstrErr | fetch access faults not verified by the default build | removed by E2E_IERR (§4.4): stages 1 and 2 closed 2026-12-02, stage 3 in progress (round c3, §5.3) |
 | Deterministic fetch errors | fch_e frozen per word (fetch.sv, E2E_IERR) | a transient error (fails once, then succeeds) is not explored | open |
 | Capability second-word bus error | Env_DerrCapRd/Wr (checks.sv, E2E_DERR) | a bus error that the spec would attribute to the upper word of a CLC/CSC is not explored (Kudu makes one 65-bit transaction) | by design |
 | No revocation | Env_NoRevoke (default build) | the load filter / tsmap port and revocation tag clearing are not verified by stages 1-3 | E2E_REVOKE model (§4.4), bounded checking only |
@@ -1030,8 +1053,8 @@ Lemmas and proof method:
 | Shadow writes | cmt_chk excludes shadow entries | a trap-shadow register or CSR write is caught only indirectly (later Reg_Cont) | open (review 2 gap 3) |
 | DUT-sourced constants | misa, vendor/arch/impl IDs from Kudu / csr_pkg | not independently checked | open (review 1 gap 10) |
 | Liveness bounds | stage 3 Live_* bounded-response form | proven bounds (up to 14900 cycles) are only upper bounds; 13 Cov_Live_* covers are not yet hit, and the native s_eventually forms stay undetermined (§5.3) | open items in §5.3 |
-| E2E_IERR | stage 3 | stages 1 and 2 are closed with it (2026-12-02: s1a/s1c, rounds ck1, ck2, dg2); stage 3 is not yet re-proven with it. The default build (without E2E_IERR) was last fully closed in stage 2 on the 11-27 harness (round r10; only L1 rerun since), and its stage 3 dates from 11-28 | rerun in progress 2026-12-04 (round c3) |
-| E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open 2026-11-30 |
+| E2E_IERR | stage 3 | stages 1 and 2 are closed with it (2026-12-02: s1a/s1c, rounds ck1, ck2, dg2); stage 3 with it: 3a clean, 3c 3/4 killed (CmplxNoDone times out), 3b 47/56. The default build re-closed stage 2 on the current harness (round c3, 2026-12-06); its stage 3: 3a clean, 3c 4/4, 3b 49/56 | round c3 (§5.3): remaining 3b lemmas wait on the R_IssTr induction step |
+| E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open, deferred 2026-12-06. Closing needs invariants for error-carrying LSQ/follower entries in place of Inv_F_LsqNoBerr/Inv_F_NoBerr (DERR) and for pending tag clears in place of Inv_F_NoRvk (REVOKE); estimated 4-7 days wall for DERR alone, 1-2 weeks for both (licence-bound) |
 
 ## 7. Layout
 
@@ -1250,7 +1273,7 @@ with +define+E2E_LIVE (check/live.sv); stages 1 and 2 are unaffected.
 |---|---|---|
 | flow/stage3_live_bmc.tcl | 3a: from-reset BMC of Live_* and Cov_Live_*, depth 24 | -m 80 -t 180 |
 | flow/stage3_live_prove.tcl | 3b: unbounded proof from reset, lemma by lemma (proven lemmas assumed for the next); helperRe selects the assumed invariants (default all Inv_/Mem_) | -m 110 -t 1200 |
-| flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 120 min each), VCDs in mut_<name>/ | -m 80 -t 600 |
+| flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 240 min each), VCDs in mut_<name>/ | -m 80 -t 600 |
 
 ```
 R=$E2E_TOOLS/kudu_e2e/s3bmc_$(date +%Y%m%d_%H%M%S)

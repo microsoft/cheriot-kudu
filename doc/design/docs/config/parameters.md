@@ -5,7 +5,7 @@ The core's top module, **kudu_top**, has four parameters:
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | **CHERIoTEn** | bit | 0 | Build in CHERIoT capability support. When 0 the core is a plain RV32 core and cheri_pmode_i has no effect. |
-| **CFG** | kudu_cfg_t | KuduCfg1x | Micro-architecture configuration struct; see [below](#the-kudu_cfg_t-struct). |
+| **CFG** | kudu_cfg_t | — | Micro-architecture configuration struct; see [below](#the-kudu_cfg_t-struct). Always pass it explicitly: the default value is experimental. |
 | **UseDWMult** | bit | 0 | Use the Synopsys DesignWare multiplier in the multiply/divide unit instead of the generic one. |
 | **RvfiDumpEn** | bit | 0 | Simulation only: make the instruction tracer print every RVFI packet. |
 
@@ -27,7 +27,6 @@ than in a new module parameter.
 | Constant | Pipeline | Notes |
 |---|---|---|
 | **KuduCfg1** | 5 stages | Default for simulation (KUDU_PPL_CFG = 1) |
-| **KuduCfg1x** | 5 stages | KuduCfg1 with CJALRErrEn = 0, for CHERIoT 1.0 compatibility. Default of the CFG parameter. |
 | **KuduCfg2** | 4 stages | Shortest pipeline, simpler branch prediction |
 | **KuduCfg3** | 6 stages | Most timing slack |
 
@@ -45,7 +44,7 @@ differences are drawn in
 | **EarlyLoad** | 1 | Allow early (EX1) loads to the early-load region, currently addresses 0x80xx_xxxx. Use it only for memory without read side effects. See [Load/store pipeline](../backend/load-store.md). |
 | **HeapBase** | 0x8000_0000 | Start of the heap region covered by the revocation map (TSMAP). |
 | **TSMapSize** | 1024 | TSMAP size in 32-bit words. Each bit covers 8 bytes, so 1024 words cover 256 KiB of heap. |
-| **CJALRErrEn** | 1 | Raise the CJALR target-check errors computed by the branch unit at issue. Set to 0 for CHERIoT 1.0 compatibility (KuduCfg1x). |
+| **CJALRErrEn** | 1 | Raise the CJALR target-check errors computed by the branch unit at issue. Keep at 1; 0 is experimental only. |
 
 #### ISA
 

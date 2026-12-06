@@ -1,0 +1,68 @@
+site_name: CHERIoT-Kudu Integration Guide
+site_description: How to integrate the CHERIoT-Kudu core into an SoC - interfaces, timing, memory map and configuration
+repo_url: https://github.com/microsoft/cheriot-kudu
+repo_name: microsoft/cheriot-kudu
+site_url: https://microsoft.github.io/cheriot-kudu/integration/
+edit_uri: edit/main/doc/integration/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.indexes
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - glightbox:
+      zoomable: true
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Top-level ports: ports.md
+  - Clock, reset and static inputs: clock-reset.md
+  - Bus interfaces:
+      - interfaces/index.md
+      - Instruction fetch interface: interfaces/fetch.md
+      - Data interface: interfaces/data.md
+      - Revocation map interface: interfaces/tsmap.md
+  - Interrupts and debug: irq-debug.md
+  - Memory map requirements: memory-map.md
+  - Configuration: config.md
+  - Files, defines and synthesis: files-build.md
+  - Verification status: verification.md
