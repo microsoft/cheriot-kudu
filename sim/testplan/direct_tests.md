@@ -100,6 +100,7 @@ Program flavours of **build_prog.sh** (the program name is the test directory na
 | **rv32** | riscv-gnu gcc, like **sim/scripts/build_test_rv32.sh** |
 | **dbg** | CHERIoT clang with the debug-test options, like **sim/scripts/build_dbg_test.sh** |
 | **asm** | Bare assembly **test.S** with gcc -march=rv32imac_zicsr -nostdlib |
+| **casm** | Bare CHERIoT assembly **test.S** with llvm-mc -mcpu=cheriot (cap-mode), linked with the test's own **link_test.ld**; not preprocessed, so **+DEF=V** suffixes are ignored |
 
 A **+DEF=V** suffix adds a preprocessor define (e.g. **cheri+AMO_SWEEP=2**).
 A test-local **link_test.ld** overrides the common one. If the directory holds
@@ -195,6 +196,7 @@ time of writing; the authoritative status is in the bug logs.
 | rtl_cov_step_trap | none (coverage) | 6 | stock, regr | PASS |
 | rtl_cov_misc_holes | none (coverage) | 6 | stock, regr | PASS |
 | rtl_cov_hr_holes | none (coverage) | 8 | stock, regr | PASS |
+| rtl_cov_pmode_switch | none (coverage) | 2 | stock, regr | PASS |
 | rtl_bug_irq_withdraw | 072 | 2 | shadow (collide TB), post hook | DEFER (072 Waived) |
 | rtl_bug_dbg_req_withdraw | 073 | 2 | shadow (collide TB), post hook | DEFER (073 Waived) |
 | rtl_bug_rvfi_intr_stale_pc | 074 | 2 | shadow (RVFI dump), post hook | PASS (074 Fixed) |
@@ -457,6 +459,19 @@ output lines and the pre-fix symptom.
   sweeps through capabilities (330 and 270 cases), checked by a reference model
   of the Sail checks. On HEAD the testbench memory model clears the tag on a
   failed SC.W (KUDU-063); about 4 minutes per run.
+- **rtl_cov_pmode_switch** (coverage test, no KUDU id): switches cheri_pmode
+  at run time through the testbench register at 0x8380_0180 (**+PMODE=2**),
+  0 to 1 and 1 to 0. In pmode0, register writes of every class (ALU, load,
+  AMO, CSR, auipc, jal link, mul/div, lui, compressed) must clear the
+  capability metadata of x1-x15 (tag 0, high word 0, correct integer value),
+  and stores must clear the memory tag of only the slot they write. Registers
+  not written in pmode0 and the SCRs (mtcc, mtdc, mscratchc) must keep their
+  capabilities exactly; mepcc is checked after a pmode0 ecall/mret. Also
+  checks x16-x31 and the mscratch/mtvec/mepc CSRs in pmode0, and 16
+  back-to-back toggles in which the same encoding is auipc in pmode0 and
+  auipcc in pmode1. Closes **cp_pmode_switch** (to_on, to_off). Built with
+  the casm flavour. Two runs on simv: default and with instruction and data
+  wait states.
 
 ### 4.7 Tracer and RVFI
 
@@ -569,3 +584,14 @@ rtl_cov_hr_holes (8 runs, all PASS on HEAD) was then added as a coverage
 test for the high-risk holes; it is not tied to a KUDU id. The expected
 run_all totals become 182 runs: 164 PASS, 7 XFAIL and 11 DEFER, and the bug
 regression grows by the same 8 runs.
+
+rtl_cov_pmode_switch (2 runs) was then added as a coverage test for run-time
+pmode switching; it is not tied to a KUDU id. It found three issues, all
+fixed: the testbench applied the pmode register write one cycle too early
+(**sim/tb/data_mem_model.sv** now delays pmode_mmio by one cycle), a missing
+pmode gate on dec_cjalr in **rtl/ir_stage.sv**, and trace records left behind
+in the tracer's final_fifo when tsafe_en_i is 0 (**rtl/tracer.sv**). With
+these fixes both runs PASS on conf1, conf2 and conf3. The expected run_all
+totals become 184 runs: 166 PASS, 7 XFAIL and 11 DEFER, and the bug
+regression grows by the same 2 runs (verified, full conf1 regression: 347
+runs, 340 PASS, 7 XFAIL, 0 FAIL).

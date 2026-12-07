@@ -420,6 +420,7 @@ module tracer import cheri_pkg::*; import super_pkg::*; import tracer_pkg::*; (
     end else begin
       int unsigned  nxt_rvfi_pkt_cnt;
       instr_trace_t instr_tmp, instr_tmp2;
+      logic final_stop_cond, is_good_clc, trvk_consumed;
 
       if (|cmt_instr_err) begin
         wr_ptr <= 0;
@@ -449,45 +450,37 @@ module tracer import cheri_pkg::*; import super_pkg::*; import tracer_pkg::*; (
       for (int i = rd_ptr; i != rd_ptr_nxt; i = (i+1) %64) begin
         if (~instr_trace_fifo[i].is_amo) begin
           instr_tmp = fill_cmt_info(instr_trace_fifo[i], is_cmt0[i], 1'b0);
-          if (~tsafe_en_i) begin     // print out trace info now
-            print_line (instr_tmp);
-            if (RvfiDumpEn) print_rvfi_packet(instr_tmp.rvfi, nxt_rvfi_pkt_cnt);
-            nxt_rvfi_pkt_cnt += 1;
-          end else begin             // write to final fifo to wait for CLC/TRVK resolution
-            final_fifo_wdata[final_wr_ptr_nxt] = instr_tmp;      
-            final_fifo_we[final_wr_ptr_nxt]    = 1'b1;
-            final_wr_ptr_nxt += 1;
-          end 
+          // write to final fifo to wait for CLC/TRVK resolution
+          final_fifo_wdata[final_wr_ptr_nxt] = instr_tmp;      
+          final_fifo_we[final_wr_ptr_nxt]    = 1'b1;
+          final_wr_ptr_nxt += 1;
         end
       end
 
-      // when tsafe_en = 1, read the final_fifo and print out trace info
-      if (tsafe_en_i) begin
-        logic final_stop_cond, is_good_clc, trvk_consumed;
+      // read the final_fifo and print out trace info
 
-        final_stop_cond = 1'b0;
-        trvk_consumed   = 1'b0;
+      final_stop_cond = 1'b0;
+      trvk_consumed   = 1'b0;
 
-        for (int i = final_rd_ptr; i != final_wr_ptr; i = (i+1) %64) begin
-          if (!final_stop_cond) begin
-            instr_tmp2  = final_fifo[i];  
-            is_good_clc = instr_tmp2.ir_dec.cheri_op.clc & ~instr_tmp2.rvfi.trap & ~instr_tmp2.rvfi.intr;
+      for (int i = final_rd_ptr; i != final_wr_ptr; i = (i+1) %64) begin
+        if (!final_stop_cond) begin
+          instr_tmp2  = final_fifo[i];  
+          is_good_clc = instr_tmp2.ir_dec.cheri_op.clc & ~instr_tmp2.rvfi.trap & ~instr_tmp2.rvfi.intr;
 
-            if (is_good_clc && (~trvk_en || trvk_consumed)) begin
-              final_stop_cond = 1'b1;
-            end else begin
-              if (is_good_clc && trvk_en) begin
-                instr_tmp2.rvfi.rd_wdata[MemW-1] &= ~trvk_clrtag;
-                trvk_consumed = 1'b1; 
-              end  
-              print_line (instr_tmp2);
-              if (RvfiDumpEn) print_rvfi_packet(instr_tmp2.rvfi, nxt_rvfi_pkt_cnt);
-              nxt_rvfi_pkt_cnt += 1;
-              final_rd_ptr_nxt += 1;
-            end
+          if (is_good_clc & tsafe_en_i & (~trvk_en || trvk_consumed)) begin
+            final_stop_cond = 1'b1;
+          end else begin
+            if (is_good_clc && trvk_en) begin
+              instr_tmp2.rvfi.rd_wdata[MemW-1] &= ~trvk_clrtag;
+              trvk_consumed = 1'b1; 
+            end  
+            print_line (instr_tmp2);
+            if (RvfiDumpEn) print_rvfi_packet(instr_tmp2.rvfi, nxt_rvfi_pkt_cnt);
+            nxt_rvfi_pkt_cnt += 1;
+            final_rd_ptr_nxt += 1;
           end
-        end 
-      end
+        end
+      end 
       
       if (issue_cmplx) begin
         // complex case is serialized and handled separatedly

@@ -14,6 +14,8 @@
 #   dbg    same as cheri (kept for the regression's existing flavour name)
 #   rv32   riscv-gnu gcc: test_main.c + rv32_atest.S + common/csrc_rv32
 #   asm    riscv-gnu gcc, bare assembly: test.S linked with the test's link_test.ld
+#   casm   CHERIoT llvm-mc (cap-mode), bare assembly: test.S linked with the test's
+#          link_test.ld (not preprocessed, so +DEFINE suffixes are ignored)
 # "+NAME=VALUE" suffixes are passed to the compiler as -DNAME=VALUE.
 #
 # If the source dir has debug_rom.S it is also built, as debug_rom.vhx
@@ -76,6 +78,13 @@ case "$FLAVOUR" in
     $GCC -march=rv32imac_zicsr -mabi=ilp32 -nostdlib -nostartfiles -static $DEFS -I"$SRC" \
       -T"$SRC/link_test.ld" -o "$NAME.elf" "$SRC/test.S"
     $GCC_OBJDUMP -d "$NAME.elf" > "$NAME.dis"
+    ;;
+  casm)
+    CASM_ATTR="+xcheri,+cap-mode,+a,+m,+c"
+    $LLVM_HOME/llvm-mc -triple=riscv32-unknown-unknown -mcpu=cheriot -mattr=$CASM_ATTR \
+      -target-abi=cheriot -filetype=obj -I"$SRC" "$SRC/test.S" -o test.o
+    $LLVM_HOME/ld.lld -T"$SRC/link_test.ld" -o "$NAME.elf" test.o
+    $LLVM_HOME/llvm-objdump -d --mattr=$CASM_ATTR "$NAME.elf" > "$NAME.dis"
     ;;
   *)
     echo "build_prog.sh: unknown flavour '$FLAVOUR'" >&2

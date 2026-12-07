@@ -60,6 +60,12 @@ class CoverageBuildTests(unittest.TestCase):
             design.mkdir()
             (design / "design.txt").write_text(build)
         (self.run_dir / "bin").mkdir()
+        (self.run_dir / "mini_bin").mkdir()
+        for name in (REGRESSION.MINI_RV32_TESTS + REGRESSION.MINI_CHERIOT_TESTS
+                     + REGRESSION.RISCV_TESTS + ["dbg_test1"]):
+            image_dir = "mini_bin" if name in REGRESSION.MINI_BIN_TESTS else "bin"
+            (self.run_dir / image_dir / (name + ".vhx")).touch()
+        (self.run_dir / "mini_bin" / "debug_rom.vhx").touch()
         with tarfile.open(self.run_dir / "bin.tar.gz", "w:gz") as archive:
             for name, data in (
                     ("bin/a.elf", b"ELF"),
@@ -266,6 +272,27 @@ class CoverageBuildTests(unittest.TestCase):
         self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb", "rv32", (0,), 1)
         self.assertEqual(self.records(other), previous)
         self.assertFalse((self.work_dir / "urgReport_cheriot").exists())
+
+    def test_regression_missing_image_stops_before_compile(self):
+        (self.run_dir / "bin" / "rv32ui-p-add.vhx").unlink()
+        self.assertEqual(self.invoke(REGRESSION, "--suite", "riscv",
+                                     "--only", "^rv32ui-p-add$", "--no_cov"), 1)
+        self.assertEqual(self.commands, [])
+        self.assertIn(str(self.run_dir / "bin" / "rv32ui-p-add.vhx"), self.output.getvalue())
+
+    def test_regression_links_bin_per_test(self):
+        seen = []
+
+        def observe(command):
+            if Path(command[0]).name in ("simv", "simv32"):
+                name = next(a.split("=", 1)[1] for a in command if a.startswith("+TEST="))
+                seen.append((name, (self.work_dir / "bin").resolve()))
+        self.command_observer = observe
+        self.assertEqual(self.invoke(REGRESSION, "--build", "cheriot", "--no_cov",
+                                     "--only", r"^(isa_test1|rv32ui-p-add)$"), 0)
+        self.assertEqual(sorted(set(seen)), [
+            ("isa_test1", self.run_dir / "mini_bin"),
+            ("rv32ui-p-add", self.run_dir / "bin")])
 
     def test_regression_resets_all_selected_outputs_after_compile(self):
         outputs = [self.work_dir / "cov_kudu_regr_{}.vdb".format(build) for build in BUILDS]
@@ -604,7 +631,8 @@ class CoverageBuildTests(unittest.TestCase):
                 self.assertEqual(len(list((expected / "cov_temp").glob("cov_run_*.vdb"))), 2)
                 self.assertTrue((expected / "urgReport_cheriot").is_dir())
                 self.assertTrue((expected / "bin").is_symlink())
-                self.assertEqual((expected / "bin").resolve(), self.run_dir / "bin")
+                # Both selected tests (coremark.rv32o3, isa_test1) are mini tests.
+                self.assertEqual((expected / "bin").resolve(), self.run_dir / "mini_bin")
                 for cmd, cwd in zip(self.commands, self.command_cwds):
                     self.assertEqual(cwd, self.run_dir if cmd[0] == "./vcscomp" else expected)
                 self.assertFalse(self.work_dir.exists())

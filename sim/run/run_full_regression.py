@@ -18,7 +18,9 @@ simulations back to back; all batches are submitted at once. This avoids paying
 the LSF dispatch overhead (about a minute) for every simulation. Compilation
 also goes through `submit -i`; test programs are
 built locally into the work directory (sim/tests_2/common/build_prog.sh), so
-sim/run/bin and sim/tests/work are never written. Run it locally from any directory with the VCS modules loaded:
+sim/run/bin and sim/tests/work are never written. The mini tests load their
+images from the checked-in sim/run/mini_bin, the other mini/riscv tests from
+sim/run/bin; a missing image stops the script before compilation. Run it locally from any directory with the VCS modules loaded:
 
     source ../run_dii/load_module_vcs
     ./run_full_regression.py                 # everything, 10 LSF jobs
@@ -145,7 +147,7 @@ class Job(object):
         self.label = label
         self.simv = simv
         self.args = args
-        self.bindir = bindir        # None: sim/run/bin
+        self.bindir = bindir        # None: cov_regr.image_dir (mini_bin or bin)
         self.test = test            # cov_regr.Test for mini/riscv
         self.golden = golden
         self.checker = checker      # BugTest for the bug suite
@@ -300,7 +302,7 @@ def check_trace(job, run_dir):
 def setup_run(job, work, prog_bins):
     run_dir = work / "runs" / job.label
     run_dir.mkdir(parents=True)
-    bindir = prog_bins[job.bindir] if job.bindir else RUN_DIR / "bin"
+    bindir = prog_bins[job.bindir] if job.bindir else cov_regr.image_dir(job.test.name)
     (run_dir / "bin").symlink_to(bindir, target_is_directory=True)
     return run_dir
 
@@ -477,6 +479,11 @@ def main():
             print("{:<6} {:<7} {}".format(job.suite, job.simv, job.label))
         print("{} job(s)".format(len(jobs)))
         return 0
+
+    missing = cov_regr.missing_images([job.test for job in jobs if job.test])
+    if missing:
+        cov_regr.report_missing_images(missing, "--suite/--build/--only/--skip")
+        return 1
 
     work = Path(args.work_dir) if args.work_dir else (
         RUN_DIR / "temp_full_regression" / time.strftime("run_%Y%m%d_%H%M%S"))

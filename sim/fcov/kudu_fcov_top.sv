@@ -332,6 +332,12 @@ module kudu_fcov_top
     cp_pmode: coverpoint cheri_pmode_i iff (normal_sample && CHERIoTEn) {
       option.weight = CHERIoTEn ? 1 : 0;
     }
+    // Run-time switches (+PMODE=2 drives pmode from a testbench register).
+    cp_pmode_switch: coverpoint cheri_pmode_i iff (normal_sample && CHERIoTEn) {
+      option.weight = CHERIoTEn ? 1 : 0;
+      bins to_on  = (1'b0 => 1'b1);
+      bins to_off = (1'b1 => 1'b0);
+    }
     cp_boot_addr: coverpoint boot_addr_i[15:0] iff (normal_sample) {
       bins aligned_256 = {16'h0000};
       bins other       = {[16'h0001:16'hffff]};

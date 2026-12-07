@@ -433,7 +433,7 @@ module ir_stage import super_pkg::*; import cheri_pkg::*; #(
     logic [1:0] dec_cjalr, cjalr_predict_ok;
     ir_dec_t    s1_wr_data0, s1_wr_data1;
 
-    assign dec_cjalr = {CHERIoTEn & dec_out1.is_jalr, CHERIoTEn & dec_out0.is_jalr};
+    assign dec_cjalr = {cheri_pmode & dec_out1.is_jalr, cheri_pmode & dec_out0.is_jalr};
 
     assign s1_wr_valid = {s0_rd_valid[1] & ~dec_cjalr[0], s0_rd_valid[0]};
     assign s0_rd_rdy   = {s1_wr_rdy[1] & ~dec_cjalr[0], s1_wr_rdy[0]};

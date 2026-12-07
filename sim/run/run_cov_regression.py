@@ -19,6 +19,11 @@ in a fresh build_<id>/ under --work_dir (default: temp_cov_regression).
 --list is read-only; --compile remains accepted but is no longer necessary.
 Each hardware build has its own raw and design database. RISC-V tests also
 add +RISCV_TEST_SUITE to select the tohost monitor instead of UART termination.
+The ./run_mini_regression programs load their images from the checked-in
+mini_bin/; the directed CSR/dcache tests and the riscv-tests load theirs from
+bin/, where the sim/scripts build scripts put them. Before compiling, the script
+checks that every selected test's image exists and stops with a list of the
+missing ones.
 The mini suite includes the directed tests isa_test_csr (PMODE=1),
 rv32_test_csr and rv32_test_dcache (PMODE=0), each with default and delayed
 memory. Their UART verdict must report "<kind> test passed" (UART_VERDICTS);
@@ -98,6 +103,16 @@ RISCV_TESTS = [
     "rv32ua-p-amomin_w", "rv32ua-p-amoor_w", "rv32ua-p-amoswap_w",
     "rv32ua-p-amoxor_w",
 ]
+
+# Test images: the ./run_mini_regression programs (and the debug ROM) are checked
+# in under mini_bin/; every other test is built into bin/ by the sim/scripts
+# build scripts (build_test*.sh, conv_riscv_test.sh).
+BIN_DIR = "bin"
+MINI_BIN_DIR = "mini_bin"
+MINI_BIN_TESTS = (
+    "coremark.rv32o3", "coremark.cheriot", "isa_test1", "isa_test1a",
+    "isa_test2", "isa_test2a", "dbg_test1",
+)
 
 # Tests from ./run_mini_regression plus directed CSR coverage tests.
 MINI_RV32_TESTS = ["coremark.rv32o3", "rv32_test_csr", "rv32_test_dcache"]
@@ -187,6 +202,34 @@ def build_test_list(suites, riscv_timeout, build="all"):
         for test in tests for target in selected_builds
         if target == "cheriot" or test.pmode == 0
     ]
+
+
+def image_dir(name):
+    """Directory holding the .vhx image (and debug ROM) of test program `name`."""
+    return SIM_ROOT / "run" / (MINI_BIN_DIR if name in MINI_BIN_TESTS else BIN_DIR)
+
+
+def missing_images(tests):
+    """Images (program and +DBGROM) the selected tests load but that do not exist."""
+    missing = set()
+    for test in tests:
+        names = [test.name] + [arg.split("=", 1)[1] for arg in test.args
+                               if arg.startswith("+DBGROM=")]
+        missing.update(str(image_dir(test.name) / (name + ".vhx")) for name in names
+                       if not (image_dir(test.name) / (name + ".vhx")).is_file())
+    return sorted(missing)
+
+
+def report_missing_images(missing, deselect):
+    """Print the missing-image error; `deselect` names the options that drop tests."""
+    print("ERROR: {} test image(s) missing:".format(len(missing)), file=sys.stderr)
+    for path in missing:
+        print("  {}".format(path), file=sys.stderr)
+    print("Build them into {} from sim/tests (../scripts/build_test.sh, "
+          "build_test_rv32.sh or conv_riscv_test.sh <test>), or deselect the tests "
+          "with {}. The {} images are checked in.".format(
+              SIM_ROOT / "run" / BIN_DIR, deselect, SIM_ROOT / "run" / MINI_BIN_DIR),
+          file=sys.stderr)
 
 
 def positive_int(value):
@@ -404,17 +447,18 @@ def compile_builds(conf, run_dir, build_dir):
     return True
 
 
-def prepare_work_dir(work_dir, elf_dir):
-    """Create the run directory and the bin/ symlink the testbench reads."""
+def prepare_work_dir(work_dir, bin_dir):
+    """Create the run directory and point the bin/ symlink the testbench reads at bin_dir."""
     work_dir.mkdir(parents=True, exist_ok=True)
     link = work_dir / "bin"
+    target = os.path.relpath(str(bin_dir), str(work_dir))
     if link.is_symlink():
-        if Path(os.readlink(str(link))).resolve() != elf_dir.resolve():
-            link.unlink()
+        if os.readlink(str(link)) == target:
+            return
+        link.unlink()
     elif link.exists():
         raise RuntimeError("{} exists and is not a symlink".format(link))
-    if not link.exists():
-        link.symlink_to(os.path.relpath(str(elf_dir), str(work_dir)))
+    link.symlink_to(target)
 
 
 def merge_cov(run_vdbs, cov_dir, design_vdb, run_dir):
@@ -530,7 +574,6 @@ def main():
     args = parse_args()
     run_dir = Path(__file__).resolve().parent
     scripts_dir = run_dir.parent / "scripts"
-    elf_dir = run_dir / "bin"
     work_dir = Path(args.work_dir)
     if not work_dir.is_absolute():
         work_dir = run_dir / work_dir
@@ -561,6 +604,11 @@ def main():
             )
         print("{} test(s)".format(len(tests)))
         return 0
+
+    missing = missing_images(tests)
+    if missing:
+        report_missing_images(missing, "--suite/--build/--only")
+        return 1
 
     cov_enabled = not args.no_cov
     cov_base = Path(args.cov_dir) if args.cov_dir else work_dir / DEFAULT_COV_DIR
@@ -603,11 +651,11 @@ def main():
         design_vdbs[builds[0]] = design_vdb
 
     try:
-        prepare_work_dir(work_dir, elf_dir)
+        prepare_work_dir(work_dir, image_dir(tests[0].name))
         if cov_enabled:
             cov_dirs = validate_cov_outputs(
                 cov_dirs, design_vdbs,
-                [run_dir, work_dir, build_dir, elf_dir, cov_temp]
+                [run_dir, work_dir, build_dir, run_dir / BIN_DIR, run_dir / MINI_BIN_DIR, cov_temp]
                 + [run_dir / spec["vdb"] for spec in BUILDS.values()]
                 + list(run_vdbs.values()),
             )
@@ -661,6 +709,7 @@ def main():
         # A failing test must not abort the regression: simv writes the coverage
         # of every test it has already run into the raw database, and that data
         # is only moved into --cov_dir by the merge after the loop.
+        prepare_work_dir(work_dir, image_dir(test.name))
         failure, elapsed = run_test(test, build_dir, work_dir, cov_args, log_path)
         print(
             "[{:>3}/{}] {:<28} {:<8} {:>6.1f}s  {}".format(

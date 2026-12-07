@@ -5,7 +5,7 @@ echo "work directory: $workDir"
 mkdir -p $workDir 
 rm -rf $workDir/*
 cd $workDir
-ln -s ../bin 
+ln -s ../mini_bin bin
 
 VlogDef1=""
 VlogDef2="+define+KUDU_PPL_CFG=1"

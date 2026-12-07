@@ -195,6 +195,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
     assign mem_sc_fail = 1'b1;
 
     assign debug_req_mmio = 1'b0;
+    assign pmode_mmio = 1'b0;
 
     always @(posedge clk, negedge rst_n) begin
       if (~rst_n) begin
@@ -415,6 +416,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
     logic [31:0] dcsr_r, dcsr_w;
     logic        tmatch_ctrl0, tmatch_ctrl1;
     logic [31:0] tmatch_val0, tmatch_val1;
+    logic        pre_pmode;
 
     // starting at 0x8380_0000 byte address 
     assign mmreg_addr32 = mem_addr32[7:0];
@@ -456,6 +458,7 @@ module data_mem_model import kudu_dv_pkg::*; # (
         tmatch_val0       <= 32'h0;
         tmatch_val1       <= 32'h0;
         pmode_mmio        <= 1'b0;
+        pre_pmode         <= 1'b0;
       end
       else begin
         mmreg_addr32_q <= mmreg_addr32;
@@ -507,7 +510,11 @@ module data_mem_model import kudu_dv_pkg::*; # (
           tmatch_val1  <= mem_wdata;
 
         if (mmreg_cs && mem_we && (mmreg_addr32 == 'h60))  // 0x8380_0180
-          pmode_mmio   <= mem_wdata[0];
+          pre_pmode    <= mem_wdata[0];
+
+        // delay pmode_mmmio to make sure it's one cycle behind rvalid
+        // otherwise pmode might switch in the 2nd check phase of the store operation
+        pmode_mmio <= pre_pmode;
 
       end
     end // always

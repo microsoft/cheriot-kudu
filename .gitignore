@@ -417,8 +417,12 @@ FodyWeavers.xsd
 *.msm
 *.msp
 
+# Vim
+*.swp
+
 # Local scratch-backed verification workspace.
 /sim/temp
+/sim/tests/work
 /sim/verilator/obj_dir*
 /sim/verilator/results
 /sim/run_dii/cm_hier.cfg
@@ -430,5 +434,6 @@ FodyWeavers.xsd
 /sim/run/*.fsdb
 /sim/run/*.key
 /sim/run/*.h
+/sim/run/temp*
 
 
