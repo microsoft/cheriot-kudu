@@ -106,10 +106,15 @@ module kudu_e2e_top (
 
   ////////////////////// Configuration //////////////////////
 
-  // KuduCfg1 with the data cache disabled (rtl/kudu_cfg_pkg.sv is not edited).
+  // KuduCfg1 (KuduCfg2 with E2E_CFG2) with the data cache disabled
+  // (rtl/kudu_cfg_pkg.sv is not edited).
   function automatic kudu_cfg_pkg::kudu_cfg_t kudu_e2e_cfg();
     kudu_cfg_pkg::kudu_cfg_t c;
+`ifdef E2E_CFG2
+    c          = kudu_cfg_pkg::KuduCfg2;
+`else
     c          = kudu_cfg_pkg::KuduCfg1;
+`endif
     c.DCacheEn = 1'b0;
     return c;
   endfunction

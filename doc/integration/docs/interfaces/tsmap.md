@@ -22,7 +22,11 @@ described in the design document under
 ## Protocol
 
 The port is a synchronous RAM read port with a fixed latency of one cycle,
-and no handshake:
+and no handshake.
+
+!!! warning "No backpressure"
+    tsmap_rdata_i cannot be stalled, backpressured or delayed. Connect the
+    port directly to the map RAM, not through the bus matrix.
 
 - In cycle N the core raises tsmap_cs_o with tsmap_addr_o.
 - The core samples tsmap_rdata_i at the end of cycle N + 1. A synchronous

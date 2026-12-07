@@ -286,6 +286,18 @@ for (genvar i = 1; i < 16; i++) begin : g_lv_trsv
                              `LV_TRVK.clc_valid_q[0] && (`LV_TRVK.trsv_addr_q[0] == 5'(i))}));
 `endif
 end
+// R_IssTr is not inductive on its own: a free state with cheri_tsafe_en = 0
+// and a reservation held never runs the revocation lookup that clears it.
+// A reservation is set only with tsafe_en = 1, and tsafe_en changes only by
+// a CSR write in the special path, entered from WAIT_CMT0 after the
+// scoreboard and the trvk pipeline drained. R_TrsvTs, R_TrsvSp and R_IssTr
+// close together by 2-induction (flow/stage3_live_step.tcl, README §5.3).
+Live_R_TrsvTs:   assert property ((|`KISS.reg_cheri_trsv_q) |-> `KDUT.cheri_tsafe_en);
+Live_R_TrsvSp:   assert property ((`KISS.ctrl_fsm_cs[super_pkg::CSM_ISSUE_SPECIAL] ||
+                                   `KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_FINAL] ||
+                                   `KISS.ctrl_fsm_cs[super_pkg::CSM_WAIT_CMPLX] ||
+                                   `KISS.ctrl_fsm_cs[super_pkg::CSM_SLEEP]) |->
+                                  (`KISS.reg_cheri_trsv_q == 15'h0));
 Live_R_IssWr:    assert property (&lv_wrsv_ok);
 Live_R_IssTr:    assert property (&lv_trsv_ok);
 Live_R_IssRdy:   assert property ((lv_sbd_n == 4'd0) |-> `KDUT.alupl0_rdy && `KDUT.alupl1_rdy &&

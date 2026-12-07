@@ -62,6 +62,12 @@ if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
   lappend rtlDefs +define+E2E_RV32
   set extSv $fv2Root/spec/rv32_types.sv
 }
+# Pipeline configuration (README 4.4): E2E_CFG2=1 builds kudu_top with KuduCfg2
+# (4-stage front end: IR stage bypassed, compressed decode in IF, BTB) instead
+# of KuduCfg1; check/top.sv selects it, inv.sv/fetch.sv switch the group G model.
+if {[info exists ::env(E2E_CFG2)] && $::env(E2E_CFG2)} {
+  lappend rtlDefs +define+E2E_CFG2
+}
 # Bus timing bounds (README 4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
 # E2E_DRSP_MAX override the defaults in check/top.sv.
 foreach v {E2E_IGNT_MAX E2E_DGNT_MAX E2E_IRSP_MAX E2E_DRSP_MAX} {

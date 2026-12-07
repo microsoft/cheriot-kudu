@@ -34,10 +34,16 @@ set order {
   R_HdMulDiv D_SbdHd R_LsqHd D_Lsq R_SbdN
   R_Cmt0Rk D_Cmt0E R_Cmt0Tl D_Cmt0 R_FinalRk R_FinalTl D_FinalE D_Final
   R_IssRk R_IssTl R_ShRk R_ShTl D_Shadow
-  R_IssRdy R_IssWr R_StepFl R_StepNl R_IssTr D_IssueE D_Issue
+  R_IssRdy R_IssWr R_StepFl R_StepNl R_TrsvTs R_TrsvSp R_IssTr D_IssueE D_Issue
   R_StepPh R_StepP R_StepRk StepK R_IrqStep Irq
   R_ProgSh R_ProgSt Progress
 }
+
+# Closed by the 2-induction step (stage3_live_step.tcl) instead: here only
+# their base case is needed, so one that is undetermined at bound >= 3 from
+# reset is assumed (logged STEPBASE). This is sound only if the step run
+# passed for the same build; otherwise drop the lemma from this list.
+set stepLemmas {R_TrsvSp R_IssTr}
 
 set lives [s3props assert {\.Live_[A-Za-z0-9_]*$}]
 set helpers {}
@@ -58,10 +64,20 @@ foreach n $order {
   set p [lsearch -inline -regexp $lives "\\.Live_${n}\$"]
   if {$p eq ""} { puts $out "MISSING Live_$n"; flush $out; continue }
   if {[catch {
+    set isStep [expr {[lsearch -exact $stepLemmas $n] >= 0}]
+    # a base case only needs a few cycles of BMC
+    set_prove_time_limit [expr {$isStep ? "30m" : "180m"}]
     set t0 [exec date +%s]
     prove -property $p
     s3rec $out $D $p [expr {[exec date +%s]-$t0}]
-    if {[get_property_info $p -list status] eq "proven"} { assume -from_assert $p }
+    set st [get_property_info $p -list status]
+    if {$st eq "proven"} {
+      assume -from_assert $p
+    } elseif {$st eq "undetermined" && $isStep &&
+              [get_property_info $p -list min_length] >= 3} {
+      puts $out "STEPBASE $p"; flush $out
+      assume -from_assert $p
+    }
   } e]} { puts $out "ERR $p $e"; flush $out }
 }
 close $out

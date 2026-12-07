@@ -48,13 +48,18 @@ assign fch_e = 1'b0;
 
 // Bus address of the oldest outstanding request (answered by any response this
 // cycle; head of the ghost queue in top.sv), and of the response held in the
-// prefetch input register (IfRdataBypass = 0: instr_rdata_in is instr_rdata_i
-// delayed one cycle).
+// prefetch input register (KuduCfg1, IfRdataBypass = 0: instr_rdata_in is
+// instr_rdata_i delayed one cycle; KuduCfg2, IfRdataBypass = 1: it is the bus
+// response itself).
 logic [31:0] fch_rsp_addr, fch_in_addr;
 assign fch_rsp_addr = iq_addr[0];
+`ifdef E2E_CFG2
+assign fch_in_addr = fch_rsp_addr;
+`else
 always_ff @(posedge clk_i) begin
   fch_in_addr <= fch_rsp_addr;
 end
+`endif
 
 // A 64-bit fetch word at word address w with error flag e: for the word
 // fch_a[31:3], e is fch_e and, without an error, the lane covering fch_a holds
@@ -124,6 +129,7 @@ C_FetchErrMc:  cover property (s0_upd && s0_dec.errs.fetch_err && (s0_post_mcaus
 // response (when not discarded by a branch) are the next words, then the held
 // or next request.
 localparam int FFD = int'(KuduE2eCfg.PrefetchDepth) + (KuduE2eCfg.AltEnable ? 4 : 1);
+localparam int FNR = int'(KuduE2eCfg.PrefetchDepth);  // rdata_outstanding_q width (<= 3)
 logic [31:3] fch_base, fch_tail, fch_nxt;
 logic [3:0]  fch_cnt;
 logic        fch_pin;
@@ -133,13 +139,20 @@ logic        fch_pin;
 logic [1:0]     fch_in1;
 logic [IQD-1:0] fch_pb;
 logic [2:0]     fch_npb;
-logic [3:0]     fch_disc;  // discard flags, padded (bit 3 is never outstanding)
-assign fch_disc = {1'b1, `FPF.branch_discard_q};
+logic [3:0]     fch_disc;  // discard flags, padded (bits >= FNR are never outstanding)
+assign fch_disc = 4'({{(4 - FNR){1'b1}}, `FPF.branch_discard_q});
 assign fch_base = `KFF.instr_addr_q[31:3];
 assign fch_cnt  = 4'($countones(`KFF.valid_q));
 assign fch_tail = fch_base + 29'(fch_cnt);
+`ifdef E2E_CFG2
+// IfRdataBypass = 1: no input register; a response is the head bus request
+// (still in iq and rdata_outstanding_q until the clock edge).
+assign fch_in1  = 2'd0;
+assign fch_pin  = 1'b0;
+`else
 assign fch_in1  = 2'(`FPF.instr_rvalid_in);
 assign fch_pin  = `FPF.instr_rvalid_in && !`FPF.branch_discard_q[0];
+`endif
 for (genvar j = 0; j < IQD; j++) begin : g_fch_pb
   assign fch_pb[j] = (32'(iq_cnt) > j) && !fch_disc[2'(fch_in1) + 2'(j)];
 end
@@ -149,16 +162,18 @@ assign fch_nxt  = fch_tail + 29'(fch_pin) + 29'(fch_npb);
 Inv_G_FVThm:  assert property (((`KFF.valid_q + 1'b1) & `KFF.valid_q) == '0);
 // Outstanding requests are exactly the input register and the bus requests
 // awaiting a response.
-Inv_G_FOut:   assert property ((32'(fch_in1) + 32'(iq_cnt) <= 3) &&
-                               (`FPF.rdata_outstanding_q == 3'((8'd1 << (32'(fch_in1) + 32'(iq_cnt))) - 8'd1)));
+Inv_G_FOut:   assert property ((32'(fch_in1) + 32'(iq_cnt) <= FNR) &&
+                               (`FPF.rdata_outstanding_q == FNR'((8'd1 << (32'(fch_in1) + 32'(iq_cnt))) - 8'd1)));
 // fifo_ready only requests while the fifo has room for every outstanding
 // (or held) response.
 Inv_G_FRoom:  assert property (5'(fch_cnt) + 5'($countones(`FPF.rdata_outstanding_q)) +
                                5'(`FPF.valid_req_q) <= 5'(FFD));
 Inv_G_FDisc:  assert property ((`FPF.branch_discard_q & ~`FPF.rdata_outstanding_q) == '0);
+`ifndef E2E_CFG2
 Inv_G_FInD:   assert property (`FPF.instr_rvalid_in |-> fch_word_ok(`FPF.instr_rdata_in, `FPF.instr_err_in,
                                                                  fch_in_addr[31:3]));
 Inv_G_FInA:   assert property (fch_pin |-> fch_in_addr[31:3] == fch_tail);
+`endif
 for (genvar j = 0; j < IQD; j++) begin : g_inv_fbus
   Inv_G_FBusA: assert property (fch_pb[j] |-> iq_addr[j][31:3] ==
                                 fch_tail + 29'(fch_pin) + 29'($countones(fch_pb & IQD'((1 << j) - 1))));
@@ -174,7 +189,7 @@ Inv_G_FDiscH: assert property (`FPF.valid_req_q && `FPF.discard_req_q |->
                                (`FPF.branch_discard_q == `FPF.rdata_outstanding_q));
 // A request is only held if it was made with a free outstanding slot, and
 // nothing else is granted while it is held.
-Inv_G_FHeldRm: assert property (`FPF.valid_req_q |-> !`FPF.rdata_outstanding_q[2]);
+Inv_G_FHeldRm: assert property (`FPF.valid_req_q |-> !`FPF.rdata_outstanding_q[FNR-1]);
 Inv_G_FHeld:  assert property (`FPF.valid_req_q && !`FPF.discard_req_q |->
                                (`FPF.stored_addr_q[31:3] == fch_nxt) &&
                                (`FPF.fetch_addr_q[31:3] == fch_nxt + 29'd1));
@@ -185,8 +200,10 @@ for (genvar i = 0; i < FFD; i++) begin : g_inv_fq
                                                               fch_base + 29'(i)));
 end
 
-// ALT table: a live entry holds the words just below nxt_addr; an IR entry
-// that owns it falls through to the first of them.
+`ifndef E2E_CFG2
+// ALT table (KuduCfg1 only; KuduCfg2 has AltEnable = 0 and no IR s0 buffer):
+// a live entry holds the words just below nxt_addr; an IR entry that owns it
+// falls through to the first of them.
 function automatic logic [31:3] fch_alt_base(int unsigned j);
   return `KFF.gen_alt.alt_table[j].nxt_addr[31:3] -
          29'($countones(`KFF.gen_alt.alt_table[j].valid));
@@ -239,6 +256,14 @@ Inv_G_FIr1Alt: assert property (`KDUT.ir_valid[1] && `KISS.ir1_dec.alt_valid |->
                                 `KFF.alt_status[`KISS.ir1_dec.alt_id[0]] &&
                                 (fch_alt_base(`KISS.ir1_dec.alt_id[0]) ==
                                  29'((`KISS.ir1_dec.pc + (`KISS.ir1_dec.is_comp ? 32'd2 : 32'd4)) >> 3)));
+`else
+// KuduCfg2: IR0/IR1 are the only IR entries; their error flags are exact
+// except behind an older fetch error (IR1 behind IR0).
+logic fch_ir1old;
+assign fch_ir1old = `KDUT.ir_valid[0] && `KISS.ir0_dec.errs.fetch_err;
+Inv_G_FIr0D:   assert property (`KDUT.ir_valid[0] |-> fch_dec_ok(`KISS.ir0_dec));
+Inv_G_FIr1D:   assert property (`KDUT.ir_valid[1] && !fch_ir1old |-> fch_dec_ok(`KISS.ir1_dec));
+`endif
 
 `undef KFF
 `undef FPF

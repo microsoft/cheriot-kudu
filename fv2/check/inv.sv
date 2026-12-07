@@ -277,6 +277,7 @@ Inv_G_IrPccQ: assert property (
 // Fetch only sets errs.fetch_err (and the compressed decoders illegal_c_insn);
 // the CHERI and illegal_insn bits of the stored s0_fifo words are always 0
 // (ir_decoder ORs the input errs into any_err).
+`ifndef E2E_CFG2
 for (genvar i = 0; i < int'(KuduE2eCfg.IrS0Depth); i++) begin : g_inv_s0
   super_pkg::ir_reg_t s0e;
   assign s0e = super_pkg::ir_reg_t'(`KDUT.ir_stage_i.gen_stage0_buffer.s0_fifo.fifo_mem[i]);
@@ -291,6 +292,33 @@ for (genvar i = 0; i < int'(KuduE2eCfg.IrS0Depth); i++) begin : g_inv_s0
   assign s0occ = S0PW'((S0PW-1)'((S0PW-1)'(i) - s0rp[S0PW-2:0])) < S0PW'(s0wp - s0rp);
   Inv_A_S0Comp: assert property (s0occ |-> s0e.is_comp == (s0e.insn[1:0] != 2'b11));
 end
+`else
+// KuduCfg2 (IfCompDecEn = 1): the IR stage_fifo holds IF-decompressed entries,
+// c_insn the raw low parcel and insn its compressed_decoder expansion (a
+// 32-bit insn passes unchanged). An occupied word matches a reference
+// compressed_decoder run on its raw parcel.
+for (genvar i = 0; i < 2; i++) begin : g_inv_ire
+  super_pkg::ir_reg_t ire, cdi, cdo;
+  logic               ireocc;
+  assign ire    = super_pkg::ir_reg_t'(`KDUT.ir_stage_i.gen_stage0_direct.s0_fifo.fifo_mem[i]);
+  assign ireocc = `KDUT.ir_stage_i.gen_stage0_direct.s0_fifo.full_stat_q ||
+                  ((`KDUT.ir_stage_i.gen_stage0_direct.s0_fifo.wr_ptr_q !=
+                    `KDUT.ir_stage_i.gen_stage0_direct.s0_fifo.rd_ptr_q) &&
+                   (`KDUT.ir_stage_i.gen_stage0_direct.s0_fifo.rd_ptr_q == 1'(i)));
+  always_comb begin
+    cdi      = ire;
+    cdi.insn = {ire.insn[31:16], ire.c_insn};
+  end
+  compressed_decoder #(.CHERIoTEn(KCheriEn)) u_cdref (
+    .clk_i (clk_i), .rst_ni (rst_ni), .cheri_pmode_i (cheri_pmode_i), .instr_i (cdi), .instr_o (cdo));
+  Inv_A_IrErrs: assert property (!ire.errs.asr_vio && !ire.errs.perm_vio &&
+                                 !ire.errs.bound_vio && !ire.errs.illegal_insn);
+  Inv_A_IrComp: assert property (ireocc |-> ire.is_comp == (ire.c_insn[1:0] != 2'b11));
+  Inv_A_IrCdec: assert property (ireocc |-> (ire.is_comp ?
+                                 ((ire.insn == cdo.insn) && (ire.errs.illegal_c_insn == cdo.errs.illegal_c_insn)) :
+                                 ((ire.insn[15:0] == ire.c_insn) && !ire.errs.illegal_c_insn)));
+end
+`endif
 // Forwarded operands are well formed: their bound corrections are those
 // reg2opcap derives from the value itself, as on a register-file read
 // (otherwise Kudu's expanded bounds differ from the spec's decoding).
@@ -327,12 +355,15 @@ end
 // slot's rf_rdata2_q is the register file at its latched raddr2_q (kept in
 // step with every RF write and revocation tag clear), and a valid slot's
 // raddr2_q is its instruction's rs1/rs2.
+// KuduCfg2 bypasses stage 1 (gen_no_stage1): operands are read combinationally.
 `define KIRS `KDUT.ir_stage_i
 `define KRF  `KDUT.regfile_i
+`ifndef E2E_CFG2
 Inv_A_IraRd0: assert property (`KIRS.ira_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.ira_raddr2_q.a0]);
 Inv_A_IraRd1: assert property (`KIRS.ira_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.ira_raddr2_q.a1]);
 Inv_A_IrbRd0: assert property (`KIRS.irb_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a0]);
 Inv_A_IrbRd1: assert property (`KIRS.irb_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a1]);
+`endif
 // (Not under E2E_RV32: RV32I writes x16..x31.)
 // The register file keeps only 32 bits (and no revocation) for x16..x31,
 // while ir_stage snoops full write data into rf_rdata2_q. In pmode 1 the
@@ -444,12 +475,14 @@ Inv_A_CsrWF: assert property (inv_cap_ok(dut_mtvec) && inv_cap_ok(dut_mepc) &&
 Inv_A_MtvecAlign: assert property (dut_mtvec.address[1:0] == 2'b00);
 Inv_A_PccX: assert property (inv_xcap_ok(pcc2sail(`KCSR.ex1_pcc_cap_q, `KCSR.ex1_pcc_cap_q.base32)) &&
                              inv_xcap_ok(dut_mtvec) && inv_xcap_ok(dut_mepc));
+`ifndef E2E_CFG2
 Inv_A_IraAddr: assert property ((`KDUT.ira_is0 ? `KDUT.ir_valid[0] : `KDUT.ir_valid[1]) |->
                                 (`KIRS.ira_raddr2_q.a0 == `KIRS.ira_dec_o.rs1) &&
                                 (`KIRS.ira_raddr2_q.a1 == `KIRS.ira_dec_o.rs2));
 Inv_A_IrbAddr: assert property ((`KDUT.ira_is0 ? `KDUT.ir_valid[1] : `KDUT.ir_valid[0]) |->
                                 (`KIRS.irb_raddr2_q.a0 == `KIRS.irb_dec_o.rs1) &&
                                 (`KIRS.irb_raddr2_q.a1 == `KIRS.irb_dec_o.rs2));
+`endif
 Inv_A_AluCap0: assert property (`KDUT.alu_pipeline0_i.cheri_alu_result ==
   cheri_pkg::reg2opcap(cheri_pkg::op2regcap(`KDUT.alu_pipeline0_i.cheri_alu_result)));
 Inv_A_AluCap1: assert property (`KDUT.alu_pipeline1_i.cheri_alu_result ==
@@ -1694,12 +1727,19 @@ Inv_G_FAddrP: assert property (
    (`KISS.ctrl_fsm_cs[super_pkg::CSM_RESET] || `KISS.ctrl_fsm_cs[super_pkg::CSM_BOOT_SET]) &&
    !`KPF.valid_req_q && !`KPF.discard_req_q && (`KPF.branch_discard_q == '0) &&
    (`KPF.rdata_outstanding_q == '0) &&
+`ifdef E2E_CFG2
+   !`KIRS.gen_stage0_direct.s0_fifo.full_stat_q &&
+   (`KIRS.gen_stage0_direct.s0_fifo.wr_ptr_q == `KIRS.gen_stage0_direct.s0_fifo.rd_ptr_q) &&
+`else
    (`KIRS.gen_stage0_buffer.s0_fifo.wr_ptr_q == `KIRS.gen_stage0_buffer.s0_fifo.rd_ptr_q) &&
+`endif
    (`KDUT.ir_valid == '0)));
 `ifndef E2E_IERR
+`ifndef E2E_CFG2
 for (genvar i = 0; i < 2; i++) begin : g_inv_galt
   Inv_G_FErrAlt: assert property (`KPF.fifo_i.gen_alt.alt_table[i].err == '0);
 end
+`endif
 `endif
 // Mirror of branch_predict dec_target (UseBtb = 0 target computation).
 function automatic logic [31:0] g_dtgt(super_pkg::ir_reg_t r);
@@ -1717,6 +1757,7 @@ function automatic logic [31:0] g_dtgt(super_pkg::ir_reg_t r);
   ib = {{19{i32[31]}}, i32[31], i32[7], i32[30:25], i32[11:8], 1'b0};
   return r.pc + (r.is_branch ? ib : ij);
 endfunction
+`ifndef E2E_CFG2
 for (genvar i = 0; i < int'(KuduE2eCfg.IrS0Depth); i++) begin : g_inv_gs0
   super_pkg::ir_reg_t r;
   assign r = super_pkg::ir_reg_t'(`KIRS.gen_stage0_buffer.s0_fifo.fifo_mem[i]);
@@ -1753,6 +1794,33 @@ for (genvar i = 0; i < 2; i++) begin : g_inv_gs1
                                  !(d.is_jalr && d.ptaken && d.ptarget[0]));
   Inv_G_PtkS1: assert property (d.ptaken && d.is_jalr |-> (d.insn[19:15] == 5'h1) && (d.insn[31:20] == 12'h0));
 end
+`else
+// KuduCfg2: the IR stage_fifo words (written only from if_stage). No ALT
+// (AltEnable = 0: alt_free_id = 0, no allocation); PredictRA = 0, so only
+// branches / JALs are predicted, with BTB / JTB targets (PredictUseBtb = 1;
+// branch_unit re-checks them, so they may be stale but are always even).
+// is_branch / is_jal are fetch_fifo64's dec_branch / dec_jal of the raw low
+// parcel (c_insn).
+for (genvar i = 0; i < 2; i++) begin : g_inv_gir
+  super_pkg::ir_reg_t r;
+  assign r = super_pkg::ir_reg_t'(`KIRS.gen_stage0_direct.s0_fifo.fifo_mem[i]);
+`ifndef E2E_IERR
+  Inv_G_FErrIr: assert property (!r.errs.fetch_err);
+`endif
+  Inv_G_AltIr:  assert property (!r.alt_valid && (r.alt_id == '0));
+  Inv_G_PtkIr:  assert property (r.ptaken |-> r.is_branch || r.is_jal);
+  Inv_G_EvenIr: assert property (!r.pc[0] && !(r.ptaken && r.ptarget[0]));
+  Inv_G_KindIr: assert property (
+    (r.is_branch == (((r.c_insn[1:0] == 2'b01) && (r.c_insn[15:14] == 2'b11)) || (r.c_insn[6:0] == 7'h63))) &&
+    (r.is_jal    == (((r.c_insn[1:0] == 2'b01) && (r.c_insn[14:13] == 2'b01)) || (r.c_insn[6:0] == 7'h6f))));
+end
+for (genvar i = 0; i < int'(KuduE2eCfg.PredictBhtSize); i++) begin : g_inv_gbtb
+  Inv_G_EvenBtb: assert property (!`KDUT.if_stage_i.branch_predict_i.btb[i].target[0]);
+end
+for (genvar i = 0; i < 4; i++) begin : g_inv_gjtb
+  Inv_G_EvenJtb: assert property (!`KDUT.if_stage_i.branch_predict_i.jtb[i].target[0]);
+end
+`endif
 // NumAlt = 2: an ALT id >= 2 indexes past alt_table (X read).
 Inv_G_AltIdEx: assert property (!`KDUT.if_stage_i.ex_alt_ctrl_i.id0[1] && !`KDUT.if_stage_i.ex_alt_ctrl_i.id1[1]);
 
@@ -1773,23 +1841,32 @@ Inv_G_Ir1Pc: assert property (`KDUT.ir_valid[0] && `KDUT.ir_valid[1] &&
 function automatic logic [31:0] g_rnxt_r(super_pkg::ir_reg_t r);
   return r.ptaken ? r.ptarget : (r.pc + (r.is_comp ? 32'd2 : 32'd4));
 endfunction
+super_pkg::ir_dec_t g_s1y;
+logic               g_s1end;
+logic [31:0]        g_fpc;
+assign g_s1y   = `KDUT.ir_valid[1] ? `KISS.ir1_dec : `KISS.ir0_dec;
+assign g_s1end = g_s1y.is_jalr && !g_s1y.ptaken;
+assign g_fpc   = {`KPF.fifo_i.instr_addr_q, 1'b0};
+`ifdef E2E_CFG2
+// KuduCfg2 (IR StageBypass[1]): the s0 stage_fifo is IR0/IR1 itself, so the
+// chain goes straight from the IR entries to fetch_fifo64 instr_addr_q.
+Inv_G_PcS1Ft:   assert property (`KDUT.ir_valid[0] && !g_s1end |-> g_rnxt(g_s1y) == g_fpc);
+Inv_G_PcNoneFt: assert property (!`KDUT.ir_valid[0] |-> g_fpc == `KISS.ir0_nxt_pc_q);
+// IR stage_fifo (2 entries, 1-bit pointers): full only with equal pointers.
+Inv_G_S0Full:   assert property (`KIRS.gen_stage0_direct.s0_fifo.full_stat_q |->
+                                 `KIRS.gen_stage0_direct.s0_fifo.wr_ptr_q == `KIRS.gen_stage0_direct.s0_fifo.rd_ptr_q);
+`else
 `define KS0 `KIRS.gen_stage0_buffer.s0_fifo
 localparam int GS0D = int'(KuduE2eCfg.IrS0Depth);
 localparam int GS0W = $clog2(GS0D) + 1;
 logic [GS0W-1:0]    g_s0n;
 super_pkg::ir_reg_t g_s0e[GS0D];
 super_pkg::ir_reg_t g_s0y;
-super_pkg::ir_dec_t g_s1y;
-logic               g_s1end;
-logic [31:0]        g_fpc;
 assign g_s0n = `KS0.wr_ptr_q - `KS0.rd_ptr_q;
 for (genvar j = 0; j < GS0D; j++) begin : g_s0ord
   assign g_s0e[j] = super_pkg::ir_reg_t'(`KS0.fifo_mem[(GS0W-1)'(`KS0.rd_ptr_q[GS0W-2:0] + (GS0W-1)'(j))]);
 end
 assign g_s0y   = super_pkg::ir_reg_t'(`KS0.fifo_mem[(GS0W-1)'(`KS0.wr_ptr_q[GS0W-2:0] - 1'b1)]);
-assign g_s1y   = `KDUT.ir_valid[1] ? `KISS.ir1_dec : `KISS.ir0_dec;
-assign g_s1end = g_s1y.is_jalr && !g_s1y.ptaken;
-assign g_fpc   = {`KPF.fifo_i.instr_addr_q, 1'b0};
 // s0 dual_fifo occupancy and status flags (as for sbd_fifo).
 Inv_G_S0Depth: assert property (g_s0n <= GS0W'(GS0D));
 Inv_G_S0Fill:  assert property (`KS0.fill_status_q == {g_s0n > GS0W'(1), g_s0n > GS0W'(0)});
@@ -1802,9 +1879,10 @@ Inv_G_PcS1S0:   assert property (`KDUT.ir_valid[0] && (g_s0n != 0) && !g_s1end |
 Inv_G_PcS1Ft:   assert property (`KDUT.ir_valid[0] && (g_s0n == 0) && !g_s1end |-> g_rnxt(g_s1y) == g_fpc);
 Inv_G_PcNoneS0: assert property (!`KDUT.ir_valid[0] && (g_s0n != 0) |-> g_s0e[0].pc == `KISS.ir0_nxt_pc_q);
 Inv_G_PcNoneFt: assert property (!`KDUT.ir_valid[0] && (g_s0n == 0) |-> g_fpc == `KISS.ir0_nxt_pc_q);
-Inv_G_S1V:      assert property (`KDUT.ir_valid[1] |-> `KDUT.ir_valid[0]);
 // s1 stage_fifo (2 entries, 1-bit pointers): full only with equal pointers.
 Inv_G_S1Full:   assert property (`KIRS.gen_stage1.s1_fifo.full_stat_q |-> `KIRS.gen_stage1.s1_fifo.wr_ptr_q == `KIRS.gen_stage1.s1_fifo.rd_ptr_q);
+`endif
+Inv_G_S1V:      assert property (`KDUT.ir_valid[1] |-> `KDUT.ir_valid[0]);
 Inv_G_EvenNxt: assert property (!`KISS.ir0_nxt_pc_q[0]);
 Inv_G_EvenSpc: assert property (!`KISS.special_pc_q[0]);
 // MEPCC's address is even (trap PCs are even; legalize_scr clears bit 0).

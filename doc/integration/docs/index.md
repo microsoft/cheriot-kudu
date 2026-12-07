@@ -15,27 +15,19 @@ is **kudu_top**
 
 ## The core in an SoC
 
-```mermaid
-flowchart LR
-  subgraph core["kudu_top"]
-    direction TB
-    IF["instruction fetch<br/>64-bit, pipelined"]
-    LS["load/store<br/>32-bit or 65-bit"]
-    TR["revocation check"]
-  end
-  CLK["clock and reset"] --> core
-  ST["static inputs<br/>boot_addr_i, hart_id_i,<br/>cheri_pmode_i"] --> core
-  IRQ["interrupt controller<br/>timer, software, external, 15 fast"] --> core
-  DM["debug module"] -- debug_req_i --> core
-  IF -- "instr_*" --> IXBAR["instruction bus"]
-  LS -- "data_*" --> DXBAR["data bus"]
-  TR -- "tsmap_*" --> TSRAM["revocation map RAM<br/>(second port)"]
-  IXBAR --> MEM["code memory<br/>debug ROM"]
-  DXBAR --> DMEM["data memory<br/>with tag bits"]
-  DXBAR --> TSRAM
-  DXBAR --> PER["peripherals"]
-  core -- cheri_fatal_err_o --> SYS["system monitor"]
-```
+![CHERIoT-Kudu in an SoC](img/soc.svg){ .wave }
+
+The instruction fetch and data ports are bus masters on the SoC bus matrix,
+which connects them to memory, the debug module ROM, peripherals and the
+write port of the revocation map RAM. The revocation map port bypasses the
+bus matrix and connects directly to a read port of the map RAM.
+
+!!! warning "The revocation map read cannot be stalled"
+    tsmap_rdata_i has no handshake: the core samples it exactly one cycle
+    after tsmap_cs_o. Connect the port directly to a dedicated RAM read port
+    (or a port on which the core always has priority), never through the bus
+    matrix or any logic that can add wait states. See
+    [Revocation map interface](interfaces/tsmap.md#protocol).
 
 The core has three memory-side ports:
 
@@ -43,7 +35,7 @@ The core has three memory-side ports:
 |---|---|---|
 | [Instruction fetch](interfaces/fetch.md) | 64-bit instruction fetch | req/gnt + rvalid, up to PrefetchDepth requests outstanding |
 | [Data](interfaces/data.md) | Loads, stores, capability accesses, atomics | req/gnt + rvalid, one transaction outstanding |
-| [Revocation map](interfaces/tsmap.md) | Reads the CHERIoT revocation bitmap (TSMAP) | Fixed one-cycle synchronous read, no handshake |
+| [Revocation map](interfaces/tsmap.md) | Reads the CHERIoT revocation bitmap (TSMAP) | Fixed one-cycle synchronous read, no handshake; cannot be stalled or delayed |
 
 ## Integration checklist
 
