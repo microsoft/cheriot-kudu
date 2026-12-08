@@ -30,15 +30,17 @@ cheriot-kudu is 32-bit RISC-V microcontroller developed at Microsoft. Feature hi
  - Coremark benchmark score: 5.25/MHz
  - RV32 mode and CHERIoT mode (selectable at runtime).
 
-For more details on the cheriot-kudu design, see the [kudu design documentation](https://microsoft.github.io/cheriot-kudu/design/).
+For information on the cheriot-kudu design, see the [kudu design documentation](https://microsoft.github.io/cheriot-kudu/design/).
 
-For more details on the cheriot-kudu verification effort, see the [kudu DV documentation](https://microsoft.github.io/cheriot-kudu/dv/).
+For information on the cheriot-kudu verification effort, see the [kudu DV documentation](https://microsoft.github.io/cheriot-kudu/dv/).
 
 For guidlines on how to integrate cheriot-kudu into your system, see the [kudu integration documentation](https://microsoft.github.io/cheriot-kudu/integration/).
 
+For information on the simulation environment, see the [kudu testbench documentation](https://microsoft.github.io/sim/).
+
 For FPGA emulation, see [cheriot-safe](https://github.com/microsoft/cheriot-safe).
 
-To get started on simulation, see the instructions in [sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim) directory.
+
 
 
 ![image](doc/Kudu_block_diagram.svg)
