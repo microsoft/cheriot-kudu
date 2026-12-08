@@ -2,7 +2,9 @@
 
 These **kudu_top** inputs configure the core at integration time. They are
 not clocked configuration registers: treat them as quasi-static, and change
-them only while the core is held in reset (rst_ni low).
+them only while the core is held in reset (rst_ni low). The exception is
+cheri_pmode_i, which software can also switch at run time (see
+[Run-time switching](#run-time-switching)).
 
 | Signal | Width | Description |
 |---|---|---|
@@ -27,6 +29,22 @@ and LS pipeline. Temporal safety also needs **cpu_ctrl.tsafe_en**; see
 
 In simulation, the testbench drives cheri_pmode_i from the CHERIoT build
 setting, and the **+PMODE=0** plusarg runs a CHERIoT build in RV32 mode.
+
+### Run-time switching
+
+cheri_pmode_i is read combinationally and is not synchronised with the
+pipeline, so a change affects instructions already fetched or decoded.
+Software can still switch modes at run time, typically once, from RV32 mode
+after initialisation to CHERIoT mode. The SoC drives the input from a
+control register that changes only after the store's response, and software
+disables interrupts, writes the register, polls **misa.X** (bit 23) until it
+shows the new mode and executes **fence.i**. The general-purpose registers,
+SCRs and memory keep their contents; RV32 writes clear tags but keep the
+metadata of PCC, MTCC and MEPCC, so CHERIoT software can start from the
+reset roots. The full protocol is in the integration guide,
+[Switching cheri_pmode_i at run time](https://microsoft.github.io/cheriot-kudu/integration/clock-reset/#pmode-switch).
+In simulation, **+PMODE=2** drives cheri_pmode_i from the testbench register
+at 0x8380_0180.
 
 ## boot_addr_i
 

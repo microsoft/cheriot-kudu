@@ -70,8 +70,12 @@ Each item links to the page that explains it.
 
 - [ ] rst_ni is asserted asynchronously and released synchronously to clk_i
       ([clock and reset](clock-reset.md)).
-- [ ] cheri_pmode_i, boot_addr_i and hart_id_i are tied off, or changed only
-      in reset ([static inputs](clock-reset.md#static-inputs)).
+- [ ] boot_addr_i and hart_id_i are tied off, or changed only in reset
+      ([static inputs](clock-reset.md#static-inputs)).
+- [ ] cheri_pmode_i is tied off, or switched by software through a
+      control register that follows the
+      [run-time switch protocol](clock-reset.md#pmode-switch), with its
+      false path removed.
 - [ ] Interrupt lines stay asserted until acknowledged at their source (INT-1),
       and debug_req_i stays asserted until the hart has halted (INT-2)
       ([interrupts and debug](irq-debug.md)).

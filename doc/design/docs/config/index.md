@@ -6,7 +6,7 @@ software:
 | Level | When it is set | Mechanism | Page |
 |---|---|---|---|
 | Top-level parameters | Elaboration (build) | **kudu_top** parameters, including the **kudu_cfg_t** struct | [Top-level parameters](parameters.md) |
-| Static inputs | Integration, held stable while the core runs | **kudu_top** input pins: cheri_pmode_i, boot_addr_i, hart_id_i | [Static inputs](static-inputs.md) |
+| Static inputs | Integration, held stable while the core runs (cheri_pmode_i can also be switched by software) | **kudu_top** input pins: cheri_pmode_i, boot_addr_i, hart_id_i | [Static inputs](static-inputs.md) |
 | Run-time controls | Any time, by machine-mode software | The **cpu_ctrl** CSR (0x7C0) | [cpu_ctrl CSR](cpu-ctrl.md) |
 
 The levels combine. A feature that is not built in cannot be enabled at run

@@ -81,7 +81,9 @@ Timing constraints to keep:
 
 - **boot_addr_i**, **cheri_pmode_i** and **hart_id_i** are static and can be
   false paths (**syn/kudu_false_path.sdc**), provided they change only in
-  reset ([Static inputs](clock-reset.md#static-inputs)).
+  reset ([Static inputs](clock-reset.md#static-inputs)). If software
+  switches cheri_pmode_i at run time, remove its false path
+  ([Switching cheri_pmode_i at run time](clock-reset.md#pmode-switch)).
 - **rst_ni** is an asynchronous reset with synchronous release
   ([Reset](clock-reset.md#reset)).
 - Budget the bus inputs and outputs as described in

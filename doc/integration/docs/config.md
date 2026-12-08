@@ -5,7 +5,7 @@ The core is configured at three levels:
 | Level | What | Set by |
 |---|---|---|
 | Build time | Four **kudu_top** parameters, one of which is the **CFG** struct | The SoC's instance of kudu_top |
-| Reset | cheri_pmode_i, boot_addr_i, hart_id_i | Tie-offs; see [Static inputs](clock-reset.md#static-inputs) |
+| Reset | cheri_pmode_i, boot_addr_i, hart_id_i | Tie-offs (cheri_pmode_i can also be switched by software); see [Static inputs](clock-reset.md#static-inputs) |
 | Run time | The **cpu_ctrl** CSR (0x7C0) | Boot software; see [cpu_ctrl](https://microsoft.github.io/cheriot-kudu/design/config/cpu-ctrl/) |
 
 This page explains how to choose the build-time values. The meaning of every
@@ -28,6 +28,8 @@ field is described in the design document,
     Mixed settings are not built by any flow.
 
 A CHERIoT build can still run plain RV32 software: drive cheri_pmode_i = 0.
+It can also boot in RV32 mode and switch to CHERIoT mode later; see
+[Switching cheri_pmode_i at run time](clock-reset.md#pmode-switch).
 A build with CHERIoTEn = 0 is smaller but can never run CHERIoT code.
 
 ```systemverilog
