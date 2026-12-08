@@ -55,7 +55,7 @@ The repository's simulation flows are a reference for compile options:
 
 | Flow | File list | Notes |
 |---|---|---|
-| VCS | **sim/run/kudu.vcs.f** | Run **./vcscomp** from **sim/run**; it builds both a CHERIoT and an RV32 model. See the DV document, [Build and run](https://microsoft.github.io/cheriot-kudu/dv/env/build-run/). |
+| VCS | **sim/run/kudu.vcs.f** | Run **./vcscomp** from **sim/run**; it builds both a CHERIoT and an RV32 model. See [Building and running with VCS](https://microsoft.github.io/cheriot-kudu/sim/run/vcs/) in the simulation guide. |
 | VCS with DesignWare | **sim/run/kudu_dw.vcs.f** | Adds KUDU_DW_MULT and the DW02_mult and DW_mult_pipe models from **$dwRoot**. Use with UseDWMult = 1. |
 | Verilator | **sim/verilator/kudu.verilator.f** | Same sources, with lint warnings suppressed. No coverage. |
 

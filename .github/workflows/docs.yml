@@ -7,6 +7,7 @@ on:
       - "doc/design/**"
       - "doc/dv/**"
       - "doc/integration/**"
+      - "doc/sim/**"
       - "doc/index.html"
       - ".github/workflows/docs.yml"
   pull_request:
@@ -14,6 +15,7 @@ on:
       - "doc/design/**"
       - "doc/dv/**"
       - "doc/integration/**"
+      - "doc/sim/**"
       - "doc/index.html"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -38,16 +40,19 @@ jobs:
             doc/design/requirements.txt
             doc/dv/requirements.txt
             doc/integration/requirements.txt
-      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt -r doc/integration/requirements.txt
+            doc/sim/requirements.txt
+      - run: pip install -r doc/design/requirements.txt -r doc/dv/requirements.txt -r doc/integration/requirements.txt -r doc/sim/requirements.txt
       # Published layout: /design/ (design document), /dv/ (verification
-      # document), /integration/ (integration guide), and a root page that
-      # redirects to /design/.
+      # document), /integration/ (integration guide), /sim/ (testbench and
+      # simulation guide), and a root page that redirects to /design/.
       - run: mkdocs build --strict -d ../../_site/design
         working-directory: doc/design
       - run: mkdocs build --strict -d ../../_site/dv
         working-directory: doc/dv
       - run: mkdocs build --strict -d ../../_site/integration
         working-directory: doc/integration
+      - run: mkdocs build --strict -d ../../_site/sim
+        working-directory: doc/sim
       - run: cp doc/index.html _site/index.html
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0

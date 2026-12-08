@@ -1,0 +1,73 @@
+site_name: CHERIoT-Kudu Simulation Environment
+site_description: The CHERIoT-Kudu testbench, test programs, simulation flows, debugging, regressions and coverage
+repo_url: https://github.com/microsoft/cheriot-kudu
+repo_name: microsoft/cheriot-kudu
+site_url: https://microsoft.github.io/cheriot-kudu/sim/
+edit_uri: edit/main/doc/sim/docs/
+
+theme:
+  name: material
+  features:
+    - navigation.indexes
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - content.code.copy
+  palette:
+    - scheme: default
+      primary: teal
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: teal
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+plugins:
+  - search
+  - glightbox:
+      zoomable: true
+
+markdown_extensions:
+  - toc:
+      permalink: true
+  - tables
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Testbench design:
+      - tb/index.md
+      - Simulation modes: tb/modes.md
+      - Address map: tb/address-map.md
+      - Defines and plusargs: tb/control.md
+      - Outputs and end of test: tb/outputs.md
+  - Writing tests:
+      - tests/index.md
+      - Hand-written tests: tests/manual.md
+      - Directed test harness: tests/directed.md
+      - Random tests and TestRIG: tests/random.md
+  - Building and running:
+      - run/index.md
+      - VCS: run/vcs.md
+      - Verilator: run/verilator.md
+  - Debugging with Verdi: debug.md
+  - Regressions and coverage:
+      - regress/index.md
+      - Coverage: regress/coverage.md
+
+validation:
+  anchors: warn
+  unrecognized_links: warn

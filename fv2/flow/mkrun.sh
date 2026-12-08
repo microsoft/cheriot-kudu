@@ -8,7 +8,7 @@
 # Needs E2E_TOOLS (or T); JG and E2E_SUBMIT are optional (see below).
 # Writes <rundir>/run.tcl (@RUNDIR@ and @FV2@ substituted), empty.init (the
 # free initial state of the stage-2 step runs) and go.sh, which submits the
-# job to the interactive LSF queue (E2E_IERR, E2E_DERR, E2E_REVOKE, E2E_RV32, E2E_CFG2 and the
+# job to the interactive LSF queue (E2E_IERR, E2E_DERR, E2E_REVOKE, E2E_RV32, E2E_CFG2, E2E_CFG3 and the
 # E2E_*GNT_MAX/E2E_*RSP_MAX bus timing bounds, if
 # set at mkrun time, are passed on). Run <rundir>/go.sh to start it; the results go to <rundir>/res.txt,
 # jg.out and, for each cex, a .vcd.
@@ -35,6 +35,7 @@ ${E2E_DERR:+export E2E_DERR=$E2E_DERR}
 ${E2E_REVOKE:+export E2E_REVOKE=$E2E_REVOKE}
 ${E2E_RV32:+export E2E_RV32=$E2E_RV32}
 ${E2E_CFG2:+export E2E_CFG2=$E2E_CFG2}
+${E2E_CFG3:+export E2E_CFG3=$E2E_CFG3}
 ${E2E_IGNT_MAX:+export E2E_IGNT_MAX=$E2E_IGNT_MAX}
 ${E2E_DGNT_MAX:+export E2E_DGNT_MAX=$E2E_DGNT_MAX}
 ${E2E_IRSP_MAX:+export E2E_IRSP_MAX=$E2E_IRSP_MAX}

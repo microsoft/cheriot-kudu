@@ -16,7 +16,7 @@ Paths are relative to the repository root.
 
 | Document | Summary |
 |---|---|
-| [sim/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/sim/README.md) | Simulation modes; building tests; running VCS, Verilator and cheriot-ibex |
+| [sim/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/sim/README.md) | Pointer to the [testbench and simulation guide](https://microsoft.github.io/cheriot-kudu/sim/) |
 | [sim/run/run_full_regression.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run/run_full_regression.py) | Full functional regression (docstring) |
 | [sim/run/run_cov_regression.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run/run_cov_regression.py) | Coverage regression (docstring) |
 | [sim/run_dii/run_dii_rvfi.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run_dii/run_dii_rvfi.py) | DII replay of archived ELFs with coverage (docstring) |

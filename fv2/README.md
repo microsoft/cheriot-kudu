@@ -6,7 +6,7 @@ cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). Round c3 (2026-12-04..06, current harness, §5.3): stage 2 of the default build re-closed, and stage 3 closed for both the default and the E2E_IERR build (3a clean, 3b all lemmas, 3c 4/4 killed), Live_R_IssTr by a 2-induction step (flow/stage3_live_step.tcl). KuduCfg2 (E2E_CFG2, 2026-12-06, §4.4 "KuduCfg2 variant"): stage 1 clean (default and E2E_IERR, covers 48/48); stage 2 clean except 7 slow properties per build in 120 min reruns; stage 3 in progress (§6.1). Data-bus errors (E2E_DERR) and revocation (E2E_REVOKE) remain bounded checking only; closing them is deferred (§6.1). Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
+Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). Round c3 (2026-12-04..06, current harness, §5.3): stage 2 of the default build re-closed, and stage 3 closed for both the default and the E2E_IERR build (3a clean, 3b all lemmas, 3c 4/4 killed), Live_R_IssTr by a 2-induction step (flow/stage3_live_step.tcl). KuduCfg2 (E2E_CFG2, 2026-12-06, §4.4 "KuduCfg2 variant"): stage 1 clean (default and E2E_IERR, covers 48/48); stage 2 closed for both builds 2026-12-07 (7 slow properties per build by 120 min reruns); stage 3 in progress (§6.1). KuduCfg3 (E2E_CFG3, §4.4 "KuduCfg3 variant"): started 2026-12-07. Data-bus errors (E2E_DERR) and revocation (E2E_REVOKE) remain bounded checking only; closing them is deferred (§6.1). Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
 or of fv1/ (the per-module and fcov FV flows, see fv1/README.md).
 
 ## 1. Toolchain
@@ -606,11 +606,24 @@ properties) and E2E_IERR (876) L0 (8 shards), L1 and L2 have no cex, and
 every property is proven or step-passes except the 7 known-slow L0
 entries per build (Mem_GoReq or Mem_GoTrap, Inv_F_LsqTrap[0/1],
 Inv_F_LsqCause[0/1], Inv_H_AluIss_X[11] in both slots), which time out at
-45 min and are rerun at 120 min (c2_tx_*, c2i_tx_*), as for KuduCfg1; fetch
+45 min and pass (undetermined at 4) when rerun at 120 min (c2_tx_*,
+c2i_tx_*, 1747-4121 s), as for KuduCfg1, so stage 2 is closed for both
+builds (2026-12-07); fetch
 base 0 cex to depth 6 (C_FetchIss* covered; with E2E_IERR C_FetchErrLo/Hi/Mc
 covered at 6/7/6 by a cover-only run). Stage 3 (default build): the
-stage3_live_step run passes, 3a has no cex (7 of 31 covers), 3b and 3c are
-running; stage 3 with E2E_IERR is not started.
+stage3_live_step run passes, 3a has no cex (7 of 31 covers), 3b proves
+56 of 58 lemmas (R_TrsvSp by the step run; Live_D_HdMul timed out at 180 min,
+bound 78, and is proven in 4895 s when rerun alone with the other proven
+lemmas assumed, c2_s3b2, peak 324 GB), so 3b is closed; 3c is running; stage 3 with E2E_IERR is running.
+
+**KuduCfg3 variant (E2E_CFG3).** E2E_CFG3=1 builds kudu_top with KuduCfg3
+(6-stage). KuduCfg3 differs from KuduCfg1 only in IrStageBypass = 2'b00: the
+IR s0 dual_fifo is instantiated with WrThrough = 0, so rd_valid is
+fill_status_q alone (one more cycle from fetch to IR). No harness invariant
+names the write-through path, so the KuduCfg1 model (inv.sv, fetch.sv) is
+used unchanged; E2E_CFG2 and E2E_CFG3 cannot be combined. It combines with
+E2E_IERR. Runs: $E2E_TOOLS/kudu_e2e/cfg3_20261207 (pyslang clean for the
+default, E2E_IERR and liveness builds; stage 1 started 2026-12-07).
 
 ## 5. Stages
 
@@ -1072,7 +1085,7 @@ Configuration and scope:
 | Limitation | Assumption / where | Consequence | Status |
 |---|---|---|---|
 | CHERIoT mode only | Env_Pmode (top.sv) | a CHERIoTEn = 1 core run with cheri_pmode_i = 0 is not verified; the CHERIoTEn = 0 build is verified separately against the plain RV32 spec (E2E_RV32, §4.4 "RV32 variant") | partly closed 2026-12-04 (CHERIoTEn = 0 build) |
-| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x/3, the dcache and the DesignWare multiplier are not verified end to end; KuduCfg2 is in progress (E2E_CFG2, row below) | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
+| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x, the dcache and the DesignWare multiplier are not verified end to end; KuduCfg2 and KuduCfg3 are in progress (E2E_CFG2/E2E_CFG3, rows below) | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
 | No debug | Env_NoDebugReq; Scope_NoBrkpt | debug mode, dret, dcsr/dpc, triggers not verified | by decision 2026-11-18 |
 | CSR scope | Env_InsnScope (insn_in_scope) | mtvec/mepc accesses (a known Kudu/Sail divergence), mip, mstatush, counters (KUDU-019 sits here), trigger/debug/PMP CSRs, cpuctrl, and the unknown-CSR trap are not verified; the spec gets mcycle = 0, mcounteren = 0 | open |
 | Wrong-path pruning | Env_InsnScope applies to every valid IR entry, including entries later flushed | wrong-path side effects of an out-of-scope CSR instruction are not explored | open (review 2 gap 5) |
@@ -1110,7 +1123,8 @@ Lemmas and proof method:
 | DUT-sourced constants | misa, vendor/arch/impl IDs from Kudu / csr_pkg | not independently checked | open (review 1 gap 10) |
 | Liveness bounds | stage 3 Live_* bounded-response form | proven bounds (up to 14900 cycles) are only upper bounds; 23 of the 31 Cov_Live_* covers are not yet hit (default build, round c3; 25 with E2E_IERR), and the native s_eventually forms stay undetermined (§5.3) | open items in §5.3 |
 | E2E_IERR | stage 3 | stages 1 and 2 are closed with it (2026-12-02: s1a/s1c, rounds ck1, ck2, dg2); stage 3 with it is closed (round c3, 2026-12-06: 3a clean, 3b all lemmas, 3c 4/4), as for the default build, which also re-closed stage 2 on the current harness. Live_R_IssTr and Live_R_TrsvSp rest on a 2-induction step plus a bounded base case (§5.3) | closed 2026-12-06 |
-| KuduCfg2 | E2E_CFG2 (stages 1 and 2 nearly closed, stage 3 in progress) | the second pipeline configuration (IR stage is a 2-entry stage_fifo, compressed decoding in IF, BTB/JTB prediction, no ALT, RdataBypass) has its own front-end invariants (inv.sv, fetch.sv under E2E_CFG2); stage 1 is clean (default and E2E_IERR, covers 48/48); stage 2 (default and E2E_IERR): base 0 cex to 6, every step property passes or is proven except the 7 known-slow L0 entries (Mem_GoReq/GoTrap, Inv_F_LsqTrap, Inv_F_LsqCause, Inv_H_AluIss_X[11]), which timed out at bound 3 and are being rerun at 120 min as in round ck; stage 3 default: step and 3a clean (7 covers), 3b/3c running; stage 3 with E2E_IERR not started | in progress 2026-12-07 |
+| KuduCfg2 | E2E_CFG2 (stages 1 and 2 closed, stage 3 in progress) | the second pipeline configuration (IR stage is a 2-entry stage_fifo, compressed decoding in IF, BTB/JTB prediction, no ALT, RdataBypass) has its own front-end invariants (inv.sv, fetch.sv under E2E_CFG2); stage 1 is clean (default and E2E_IERR, covers 48/48); stage 2 (default and E2E_IERR): base 0 cex to 6, every step property passes or is proven except the 7 known-slow L0 entries (Mem_GoReq/GoTrap, Inv_F_LsqTrap, Inv_F_LsqCause, Inv_H_AluIss_X[11]), which timed out at bound 3 and pass in 120 min reruns (stage 2 closed 2026-12-07); stage 3 default: step and 3a clean (7 covers), 3b closed (Live_D_HdMul by a resume run), 3c running; stage 3 with E2E_IERR running | in progress 2026-12-07 |
+| KuduCfg3 | E2E_CFG3 (not yet closed) | the 6-stage configuration (KuduCfg1 with IrStageBypass = 00, no s0 write-through) reuses the KuduCfg1 model; stage 1 started 2026-12-07 | in progress 2026-12-07 |
 | E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open, deferred 2026-12-06. Closing needs invariants for error-carrying LSQ/follower entries in place of Inv_F_LsqNoBerr/Inv_F_NoBerr (DERR) and for pending tag clears in place of Inv_F_NoRvk (REVOKE); estimated 4-7 days wall for DERR alone, 1-2 weeks for both (licence-bound) |
 
 ## 7. Layout
@@ -1277,8 +1291,9 @@ activation or hazard property, then
 unmutated RTL.
 
 Build variants (§4.4): E2E_RV32=1 (CHERIoTEn = 0 against the RV32 spec,
-out_rv32) and E2E_CFG2=1 (KuduCfg2) are set the same way and exported by
-go.sh; check_pyslang.py takes -DE2E_RV32 / -DE2E_CFG2.
+out_rv32), E2E_CFG2=1 (KuduCfg2) and E2E_CFG3=1 (KuduCfg3) are set the
+same way and exported by go.sh; check_pyslang.py takes -DE2E_RV32 /
+-DE2E_CFG2 / -DE2E_CFG3.
 
 Bus timing (§4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
 E2E_DRSP_MAX, if set when mkrun.sh runs, are exported by go.sh and passed

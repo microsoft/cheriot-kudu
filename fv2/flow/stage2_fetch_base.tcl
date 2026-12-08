@@ -68,6 +68,12 @@ if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
 if {[info exists ::env(E2E_CFG2)] && $::env(E2E_CFG2)} {
   lappend rtlDefs +define+E2E_CFG2
 }
+# E2E_CFG3=1 builds KuduCfg3 (6-stage: IR s0 FIFO without write-through,
+# IrStageBypass = 00); otherwise identical to KuduCfg1, so the CFG1 model applies.
+if {[info exists ::env(E2E_CFG3)] && $::env(E2E_CFG3)} {
+  if {[info exists ::env(E2E_CFG2)] && $::env(E2E_CFG2)} {error "E2E_CFG2 cannot be combined with E2E_CFG3"}
+  lappend rtlDefs +define+E2E_CFG3
+}
 # Bus timing bounds (README 4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
 # E2E_DRSP_MAX override the defaults in check/top.sv.
 foreach v {E2E_IGNT_MAX E2E_DGNT_MAX E2E_IRSP_MAX E2E_DRSP_MAX} {

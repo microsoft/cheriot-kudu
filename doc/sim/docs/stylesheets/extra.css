@@ -1,0 +1,18 @@
+/* Deeper, visible indentation for nested groups in the left navigation */
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__item--nested > .md-nav > .md-nav__list {
+    margin-left: 0.9rem;
+    border-left: 1px solid var(--md-default-fg-color--lightest);
+  }
+}
+
+/* Hand-drawn state diagrams (inline SVG); colours follow the light/dark theme */
+.fsm { display: block; max-width: 34rem; margin: 1em 0; color: var(--md-default-fg-color); font-size: 13px; }
+.fsm .node { fill: var(--md-accent-fg-color--transparent); stroke: var(--md-primary-fg-color); stroke-width: 1.2; }
+.fsm .node.main { stroke-width: 2.4; }
+.fsm .name { fill: currentColor; text-anchor: middle; dominant-baseline: central; }
+.fsm .edge { fill: none; stroke: currentColor; stroke-width: 1.2; marker-end: url(#fsm-arrow); }
+.fsm .lbl { fill: var(--md-default-fg-color--light); font-style: italic; }
+
+/* WaveDrom timing diagrams: black-on-white SVGs, kept readable in dark mode */
+img.wave { display: block; background: #fff; padding: 0.4rem; border-radius: 0.2rem; max-width: 100%; margin: 1em 0; }

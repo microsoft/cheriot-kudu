@@ -1,9 +1,8 @@
 # Simulation environment
 
 All simulation collateral lives under
-[sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim). The short
-user guide is
-[sim/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/sim/README.md);
+[sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim). The user guide
+is the [testbench and simulation guide](https://microsoft.github.io/cheriot-kudu/sim/);
 §2 of the
 [DV test plan](https://github.com/microsoft/cheriot-kudu/blob/main/sim/testplan/README.md)
 describes the testbench organisation and the comparison flow in more detail.
