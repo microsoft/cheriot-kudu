@@ -18,6 +18,11 @@
   lowest-numbered fast interrupt first, then external, then software, then
   timer.
 - There is no NMI input. Interrupts are always taken in machine mode.
+- mtvec supports **direct mode only**: every trap and interrupt jumps to
+  the mtvec base, and mtvec[1:0] always reads 0. Vectored mode is not
+  supported. Write mtvec (or MTCC) with bits [1:0] = 0: a nonzero value
+  also clears the MTCC tag, and a later trap in CHERIoT mode then sets
+  cheri_fatal_err_o.
 - Fifteen fast interrupts are usually enough to connect peripherals
   directly. With more sources, put an interrupt controller (for example a
   PLIC) in front of irq_external_i.

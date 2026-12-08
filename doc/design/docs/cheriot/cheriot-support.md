@@ -9,6 +9,11 @@ functionality. The core executes both:
 Setting the [**cheri_pmode_i**](../config/static-inputs.md#cheri_pmode_i) input to 0 disables all CHERIoT
 behaviour and gives a backward-compatible RV32 core.
 
+In CHERIoT mode the integer base is RV32E, as the CHERIoT specification
+requires: misa.E is set and misa.I is clear, and an instruction that reads or
+writes x16 to x31 is illegal (ir_decoder.sv, illegal_reg_cheri). In RV32
+mode all 32 registers are available and misa.I is set.
+
 ## Capability representation
 
 Capabilities stored in the register file use a compressed format

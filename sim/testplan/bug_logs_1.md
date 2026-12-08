@@ -1687,7 +1687,7 @@ Benign or dead items:
   says this cannot happen, but nothing checks it. Neither the review
   checker nor the fetch-integrity checker ever saw it fire.
 - **Suggested fix:** turn it into an assertion (`ASSERT`) or remove it.
-  Formal also excludes ALT (`fv/module_fv_ext.sv` assumes no apply/alloc).
+  Formal also excludes ALT (`fv1/module_fv_ext.sv` assumes no apply/alloc).
 
 ## KUDU-046: flush_alt and apply_cause have no default when AltEnable = 0
 

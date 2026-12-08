@@ -55,9 +55,9 @@ stimulus.
 Formal work is JasperGold FPV on **kudu_top** (KuduCfg1, CHERIoTEn = 1),
 documented in [fv1/README.md](../../fv1/README.md):
 
-- **fv/fv_kudu.tcl**: design-assertion groups in **fv/module_fv_ext.sv**,
+- **fv1/fv_kudu.tcl**: design-assertion groups in **fv1/module_fv_ext.sv**,
   one **KUDU_FORMAL_G*** group per proof session.
-- **fv/fv_kudu_fcov.tcl**: every SVA of the functional coverage model, proved
+- **fv1/fv_kudu_fcov.tcl**: every SVA of the functional coverage model, proved
   in one clean session per pmode together with FV-only helper lemmas
   (**KUDU_FV_HELPERS**). It found KUDU-075, KUDU-076 and KUDU-077
   ([bug_logs_3.md](bug_logs_3.md)).
@@ -403,7 +403,7 @@ in the urg scores.
 | **rtl/issuer.sv** line 596 | **ctrl_fsm_cs** = CSM_WAIT_CMPLX and **cmt_err_i** (the CSM_CMT_FLUSH transition) | JasperGold: cover **hr_cmplx_cmt_err** unreachable, assert **hr_a_cmplx_cmt_err** proven |
 | **rtl/lsu_if.sv** line 112 | **lsif_fsm_q** = DLY1 and **flush_i** | JasperGold: cover **hr_dly1_flush** unreachable, assert **hr_a_dly1_flush** proven |
 
-Script: **fv/fv_hr_holes.tcl** (**run_hr_holes**), documented in the fv
+Script: **fv1/fv_hr_holes.tcl** (**run_hr_holes**), documented in the fv1
 README. Run notes (2026-11-28, conf1):
 
 - The 68 G0_Long helper lemmas are proven, then assumed, in the same session.
@@ -413,7 +413,7 @@ README. Run notes (2026-11-28, conf1):
 - Neither hole was hit by the campaign or by
   [rtl_cov_hr_holes](direct_tests.md).
 
-Limits of the proof: it holds only under the fv/ environment, which is
+Limits of the proof: it holds only under the fv1/ environment, which is
 KuduCfg1 with CHERIoTEn = 1 and these global assumptions:
 
 - **cheri_pmode_i** = 1;

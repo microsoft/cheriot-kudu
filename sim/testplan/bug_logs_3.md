@@ -38,7 +38,7 @@ continue from `bug_logs_2.md` (KUDU-001..069).
     `$R6/verify/`.
 - **FPV of the fcov SVAs (2026-11-14):** KUDU-075 and KUDU-076 were found by
   proving the assertions of the functional coverage model with JasperGold
-  (`fv/fv_kudu_fcov.tcl`, see `sim/fcov/README.md`). They are counterexamples
+  (`fv1/fv_kudu_fcov.tcl`, see `sim/fcov/README.md`). They are counterexamples
   of `AssertTrapPcEven` and `AssertCsrNoAsrOutcome`; both were confirmed in
   simulation with directed tests in `sim/tests_2`. KUDU-077 is the
   `AssertTrapPcEven` counterexample left after the KUDU-075 fix
@@ -469,7 +469,7 @@ DS10-1 and DS10-2 have since been fixed (2026-12-04); DS10-3 remains a note.
   - `rtl_bug_csr_stale_bus_err`: all 4 runs PASS.
   - All of `sim/tests_2` on KuduCfg1: 144 PASS, 7 XFAIL, 11 DEFER, 0 FAIL.
   - `run_full_regression.py` on KuduCfg1: 310 PASS, 7 XFAIL, 0 FAIL.
-  - FPV (`fv/fv_kudu_fcov.tcl`, 300 s per property): 52 asserts, all 52
+  - FPV (`fv1/fv_kudu_fcov.tcl`, 300 s per property): 52 asserts, all 52
     proven, including `AssertCsrNoAsrOutcome`.
 - **Severity:** low. The trap is taken and mepc is correct, but mcause and
   mtval are wrong. It needs a split (misaligned) load/store whose first half
@@ -530,7 +530,7 @@ DS10-1 and DS10-2 have since been fixed (2026-12-04); DS10-3 remains a note.
   - All of `sim/tests_2` on KuduCfg1: 126 PASS, 15 XFAIL, 11 DEFER, 0 FAIL.
   - `run_full_regression.py` on KuduCfg1 (mini, riscv and bug suites): 292
     PASS, 15 XFAIL, 0 FAIL.
-  - FPV (`fv/fv_kudu_fcov.tcl`, 300 s per property): 52 asserts, 51 proven,
+  - FPV (`fv1/fv_kudu_fcov.tcl`, 300 s per property): 52 asserts, 51 proven,
     1 CEX. `AssertTrapPcEven` is now proven; the only CEX is
     `AssertCsrNoAsrOutcome` (KUDU-076, open).
 - **Severity:** low, debugger-visible. It needs the debugger (debug ROM or
@@ -799,7 +799,7 @@ Single Step, `dcsr`, `tselect`, `tdata1-3`, `tinfo` and `mcontrol`.
 ## FV counterexamples (not numbered)
 
 These came from the JasperGold run of the merged SVA review checkers
-(`sim/fcov`, KuduCfg1, `fv/fv_kudu_fcov.tcl`, 300 s per property), snapshot
+(`sim/fcov`, KuduCfg1, `fv1/fv_kudu_fcov.tcl`, 300 s per property), snapshot
 `/home/scratch/fortress/kunyanliu/fvall_20261115_171802` (`p{0,1}_<area>/res.log`).
 None is an open bug, and none has a KUDU number.
 
@@ -819,7 +819,7 @@ None is an open bug, and none has a KUDU number.
     as an early load.
   - Waived by the design owner (2026-11-15). See integration requirement
     INT-3 in [integration_issues.md](integration_issues.md). The assertion is kept and listed in
-    `fcov_expected_cex` (`fv/fv_kudu_fcov.tcl`), so FV reports it as an
+    `fcov_expected_cex` (`fv1/fv_kudu_fcov.tcl`), so FV reports it as an
     expected CEX.
 - **Not an RTL issue, `AssertSvaMultDiv`** (`sim/fcov/kudu_fcov_ex.sv:1746`).
   - 44-cycle CEX at pmode 0 only.

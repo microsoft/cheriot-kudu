@@ -65,7 +65,8 @@ DII coverage flow; it takes the same options.
 ## Run
 
 Run the simulator from a directory that contains (or links to) a **bin/**
-directory with the test images; plain mode always reads **./bin**.
+directory with the test images, or point +BINDIR at the image directory.
+Debug ROM images (+DBGROM) are always read from **./bin**.
 
 ```
 cd sim/run
@@ -83,11 +84,13 @@ directory:
 
 ```
 mkdir /scratch/me/run1 && cd /scratch/me/run1
-ln -s ~/cheriot-kudu/sim/run/bin bin
-/scratch/me/kudu_conf2/simv +TEST=isa_test1 > sim.log
+/scratch/me/kudu_conf2/simv +TEST=isa_test1 +BINDIR=$HOME/cheriot-kudu/sim/run/bin > sim.log
 ```
 
-A DII build reads ELF files and takes +BINDIR:
+Link **bin** instead (ln -s ~/cheriot-kudu/sim/run/bin bin) for tests that
+also load a debug ROM.
+
+A DII build reads ELF files, also from +BINDIR:
 
 ```
 cd sim/run_dii

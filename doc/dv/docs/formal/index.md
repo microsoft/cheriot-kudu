@@ -6,7 +6,7 @@ JasperGold:
 | Area | Directory | What it proves | Status |
 |---|---|---|---|
 | fv1: property flows | [fv1](https://github.com/microsoft/cheriot-kudu/tree/main/fv1) | Design assertions and every SVA of the functional coverage model, on kudu_top; FIFO block proofs | All asserts proven except one waived CEX (INT-3) |
-| fv2: end-to-end | [fv2](https://github.com/microsoft/cheriot-kudu/tree/main/fv2) | Trace equivalence of kudu_top with the cheriot-sail model, plus block proofs of the dcache, multiplier and divider | Stages 1–3 closed under stated assumptions; work in progress |
+| fv2: end-to-end | [fv2](https://github.com/microsoft/cheriot-kudu/tree/main/fv2) | Trace equivalence of kudu_top with the cheriot-sail model, plus block proofs of the dcache, multiplier and divider | See [fv2 status](fv2.md#status) |
 
 ```mermaid
 flowchart TB

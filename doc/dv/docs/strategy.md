@@ -58,7 +58,7 @@ equivalence.
 
 ## FPGA and system software
 
-[CHERIoT-SAFE](https://github.com/CHERIoT-Platform/cheriot-safe) can be built
+[CHERIoT-SAFE](https://github.com/microsoft/cheriot-safe) can be built
 with either Kudu or Ibex (its -conf2 selector picks Kudu with a 65-bit data
 interface). The planned system campaigns cover boot and reset, CHERIoT RTOS
 applications, compartment transitions and capability faults,

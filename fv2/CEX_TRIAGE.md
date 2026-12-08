@@ -1,6 +1,6 @@
 # Counterexample triage tracker
 
-Status of every counterexample (CEX) from the e2e (fv2) and clean fcov (fv)
+Status of every counterexample (CEX) from the e2e (fv2) and clean fcov (fv1)
 formal runs. Update this file as each CEX is triaged.
 
 Status values:
@@ -225,7 +225,7 @@ Results are in CLEAN/p0/res.txt and CLEAN/p1/res.txt. The CEXs are the same in b
 
 | Property | Cycles | Status | Note |
 |---|---|---|---|
-| ls_pipeline_i.u_fcov_sva_lsu.AssertEarlyLoadSplitInRegion | 7 | waived | INT-3, sim/testplan/integration_issues.md; waiver in fv/fv_kudu_fcov.tcl:22. Defined at sim/fcov/kudu_fcov_lsu.sv:1485. |
+| ls_pipeline_i.u_fcov_sva_lsu.AssertEarlyLoadSplitInRegion | 7 | waived | INT-3, sim/testplan/integration_issues.md; waiver in fv1/fv_kudu_fcov.tcl:22. Defined at sim/fcov/kudu_fcov_lsu.sv:1485. |
 | u_fvh_front_pc.AssertHelpFpcRdStable | 16 | untriaged | FV helper (sim/fcov/kudu_fcov_if.sv:1638). A false helper must not be used as a lemma. |
 | u_fvh_issue_fwd.HlpJWl4 | 8 | untriaged | FV helper (sim/fcov/kudu_fcov_issue.sv:2319). |
 | u_fvh_issue_fwd.HlpWrsvConv | 8 | untriaged | FV helper (sim/fcov/kudu_fcov_issue.sv:2317). |
@@ -495,3 +495,100 @@ lemma was fixed without weakening its WAIT or DONE condition (README §5.3).
   (s3base_Iss: R_IssWr 1208 s, R_IssTr 187 s).
 - Deadlock mutants (3c): TrvkStuck, LsuNoResp, NoWake and CmplxNoDone are all killed
   (Live_D_Trvk, D_Lsu, Wake, D_WCmplx).
+
+## 6. Later rounds (2026-11-25 .. 2026-12-08)
+
+All of these were harness or lemma gaps. None was an RTL bug. Unless noted
+otherwise, each cex is an induction-step cex of length 3 from an unreachable
+free initial state, and the fix is a new or stronger invariant in
+check/inv.sv. The fixes only add invariants or relax a check to its intended
+meaning, so properties that passed earlier still pass. Each round was
+re-closed after the fixes (README §4.4, §5.1). Detailed
+notes, with the run directories, are in E2E/STATE.md.
+
+Status of every entry: **fixed**.
+
+### 6.1 Round 8 (review-1 harness, regfile 4472c7f): fixed in round 9
+
+| Property | Cause | Fix |
+|---|---|---|
+| Inv_A_IraRd0/1, Inv_A_IrbRd0/1, Inv_H_RegRf | free state with a pending CHERIoT write to x16-x31 | Inv_A_NoX16{Alu0,Alu1,Mul,LsWb,Lsu,Lsif,Cpx} |
+| Scope_NoBrkpt[0/1] | free trigger state | Inv_A_NoTrig |
+| Mem_CapStoreBits | untagged capability store data unconstrained in the LSQ | f_wr_ok: 64-bit equality for untagged capability stores |
+
+Review-2 gap 1 is closed by these fixes.
+
+### 6.2 Rounds 9 and 10 (A extension in scope): AMO invariants r9b-r9j
+
+The cex all come from the AMO read/write pair held in cmplx_unit (amo_wr_ent_q,
+amo_rec_*), which is unconstrained in a free state:
+- Harness_CmplxWr, Harness_LsqGo, Inv_F_LsqRw, Inv_D_LsInFlight/SbdLs,
+  Inv_D_LsifHdInsn, Inv_E_LsqDec/HeadPre/Tail and Inv_M_HeadPre/Tail;
+- Inv_A_CpxWrReq, Inv_H_RegRf and Inv_H_LsWbData;
+- in round 10: Inv_F_LsqFcap, Inv_G_EvenLsq and Inv_H_RegPend.
+
+The fixes are the Inv_A_Cpx* group (Ent, Rec, RdErr, WrEnt, WrPast, WrPre,
+WrReq, WrMs, Sbd, Cmt, Idle, Fcap, Pc) and Inv_H_CpxHas. In addition:
+- Inv_M_Tail follows the AMO write's pre-mshwm.
+- Inv_H_RegRf allows a pending AMO rd write.
+- f_kreq_dec_ok requires opcode 0x2f requests to be LR/SC (the Inv_H_LsWbData
+  cex was an illegal opcode-0x2f insn).
+
+Three checks were wrong for a failing SC (sc = 1, wr = 0) and were corrected
+in checks.sv and inv.sv:
+
+| Check | Correction |
+|---|---|
+| Mem_GoSplit | the store branch needs wr |
+| Mem_IsCap | uses rd_cap unless req_wr |
+| Mem_Addr | f_addr_ok ties sc_addr to the request address |
+
+Round r10, together with the targeted recheck r9q5 (50/50 pass), closed stage
+2 on 2026-11-27.
+
+### 6.3 E2E_IERR (2026-11-29)
+
+| Property | Cause | Fix |
+|---|---|---|
+| Inv_G_FErrAlt[0/1] (BMC from reset) | the invariant states "no fetch error", which no longer holds with instruction-bus errors | excluded under E2E_IERR; Inv_G_FAltD replaces it |
+
+### 6.4 Bus timing E2E_IRSP_MAX/E2E_DRSP_MAX = 2, 3 (2026-11-30..12-01)
+
+| Property | Cause | Fix |
+|---|---|---|
+| Inv_G_FNext, Inv_G_FOut, Inv_G_FBusA[1] | held or discarded fetch request with outstanding data (RSP 2, 3) | Inv_G_FDiscH, Inv_G_FHeldRm, FNR parameter |
+| 30 L0/L2 step cex (Mem_*, Inv_C_ShQ, Inv_D_Rsp*, Inv_H_LsWbData, Reg_Cont*, Cmt_Wr ...) | ghost rd_err/wr_err bits in the LSQ, and a free fol_rvk, while E2E_DERR and E2E_REVOKE are off | Inv_F_LsqNoBerr, Inv_F_NoBerr; Inv_F_NoRvk (without E2E_REVOKE) |
+
+### 6.5 CHERIoTEn = 0 build, E2E_RV32 (2026-12-03..04)
+
+Rounds rv32_c to rv32_h. All fixes are gated by E2E_RV32 or KCheriEn.
+
+| Property | Cause | Fix |
+|---|---|---|
+| Special_Post_Mtval (stage 1) | Kudu writes the instruction bits to mtval on an illegal instruction in non-CHERI mode; the spec stub returned 0 | stub.sv: sail_plat_mtval_has_illegal_inst_bits = 1 under E2E_RV32 (platform option, not a deviation) |
+| Inv_A_IrDec/IrComp | reference decoders hard-coded CHERIoTEn = 1 | KCheriEn |
+| Inv_A_NoX16Alu0/1 (base) | RV32I writes x16-x31 | NoX16 invariants and the f_kreq_we_ok rd[4] clause gated |
+| L0 chains (LsqId, CSR, Inv_H_LsWbData, Inv_F_PccBnd/PccSr, Inv_H_RegRf, Inv_E_Cur_mstatus, Special_Post_Mstatus) | CHERIoT-only assumptions in the reference functions: tag faults in check_ls_err, SCR CSRs, the is_cap decode, sentry-based mie, tagged PCC/register state | rv32 forms of f_chk, f_csr_ill/f_csr_err, f_kmtval, f_kreq_dec_ok and e_st_eq/e_trap_mst; new Inv_E_LsqKMie/CurKMie |
+
+The suspected AUIPC finding (raw cheri_pmode_i) was retracted: every RTL
+consumer masks the pin.
+
+### 6.6 Round c3, stage 3 (2026-12-06)
+
+| Property | Cause | Fix |
+|---|---|---|
+| Live_R_IssTr (2-induction step) | free state with cheri_tsafe_en = 0 and a trsv bit set, so the CLC never clears it | step helpers X_TrsvTs ((\|trsv) -> tsafe_en) and X_SpecTrsv; both proven from reset, later Live_R_TrsvTs/TrsvSp in live.sv (flow/stage3_live_step.tcl) |
+
+### 6.7 KuduCfg2, E2E_CFG2 (2026-12-06..08)
+
+| Property | Cause | Fix |
+|---|---|---|
+| (elaboration) | fetch.sv indexed rdata_outstanding_q[2] with PrefetchDepth = 2 | FNR parameter; bypass forms of fch_in1/fch_pin; FInD/FInA gated |
+| PC_Cont0 | free 2-entry stage_fifo with full_stat_q = 1 and wr_ptr != rd_ptr | Inv_G_S0Full (E2E_CFG2) |
+| Spec_NoIntErr0, Special_Post_Mtval | IR entries with fetch_err in the default build (fch_ent_ok constrains only the symbolic word) | CFG2 IR invariants Inv_A_IrErrs/IrComp/IrCdec (reference compressed decoder) and the other E2E_CFG2 front-end invariants (README §4.4) |
+
+### 6.8 KuduCfg3, E2E_CFG3 (2026-12-07..)
+
+No cex so far: stage 1 for both builds and stage 2 for the default build. A
+cover that is undetermined at the template depth is a depth limit, not a
+cex (README §8.3).

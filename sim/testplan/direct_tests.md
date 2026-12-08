@@ -426,7 +426,7 @@ output lines and the pre-fix symptom.
   - cheriot and cheri with random interrupts, debug requests and wait states.
 
   The other two high-risk holes are not targeted. JasperGold
-  (**fv/fv_hr_holes.tcl**) proves them unreachable under the fv/
+  (**fv1/fv_hr_holes.tcl**) proves them unreachable under the fv1/
   environment: conf1 CHERIoT kudu_top, PMODE=1 and a 1-cycle data bus. The
   two holes are:
   - **rtl/issuer.sv** CSM_WAIT_CMPLX with cmt_err (the transition to

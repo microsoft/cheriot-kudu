@@ -232,7 +232,7 @@ plus one RTL change that no proof or regression has seen yet.
 - E2E_ZERO_WAIT (**top.sv:175-180**) is an opt-in deep-BMC variant; it is not
   used by default.
 - Three fcov helper CEXs (AssertHelpFpcRdStable, HlpJWl4, HlpWrsvConv, see
-  CEX_TRIAGE §3) are from the fv/ fcov flow, not fv2.
+  CEX_TRIAGE §3) are from the fv1/ fcov flow, not fv2.
 
 ## Suggested order
 
@@ -245,3 +245,23 @@ plus one RTL change that no proof or regression has seen yet.
 5. Widen scope: counter CSRs, then B extension, then a memory model, then
    DCacheEn=1 (gap 5).
 6. Check the stage-2 flow into the repository (gap 12).
+
+## Resolution status (added 2026-12-08)
+
+This review is a snapshot. The status of each gap is below. Open limits are
+tracked in README.md §6.1.
+
+| # | Status |
+|---|---|
+| 1 | Closed. The regfile change was committed as 4472c7f and the simulation regression is clean. The round-8 step cex were fixed in round 9 (CEX_TRIAGE §6.1), and stage 2 was re-closed in round r10 (2026-11-27). |
+| 2 | Partly closed. Variable-latency bus bounds were added (E2E_*GNT_MAX/E2E_*RSP_MAX). Stage 2 is closed at RSP = 1 and 2 and at DGNT_MAX = 2; stage 3 has been run only at the defaults (§6.1 "Bus timing"). |
+| 3 | Closed. Scope is taken from the raw fetched bits (insn_in_scope, Scope_* asserts). The remaining wrong-path pruning is review 2 gap 5 (§6.1). |
+| 4 | Closed. alas() uses an exact cap_eq unless E2E_REVOKE. |
+| 5 | Open. See §6.1: "One configuration", "No memory model" and "CSR scope". The dcache is verified at block level (dcache/README.md). The A and B extensions were brought into scope on 2026-11-26. |
+| 6 | Partly closed. Stage 3 liveness is done (§5.3). Env_IrqHeld is still open (§6.1). |
+| 7 | Closed. The output asserts were added (Mem_CapStoreBits/Be, Mem_AmoFlag, Bus_*ReqHold, Out_FatalErr0/1); the tsmap port is not checked (§6). |
+| 8 | Closed. Round r10 (2026-11-27) and round c3 (2026-12-06) are complete runs on the then-current harness and RTL. |
+| 9 | Accepted. These are documented as divergences (§1.1; §6.1 "Lossy MEPCC read"). |
+| 10 | Open (§6.1 "DUT-sourced constants"). |
+| 11 | Open: no SEC has been run (§6.1 "Formal-only RTL"). |
+| 12 | Closed. Templates are in flow/ and the spec build is in spec_build/; a clean-room rebuild was checked on 2026-12-03 (§8.1). |

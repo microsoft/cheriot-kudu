@@ -29,7 +29,7 @@ riscv-tests tohost write (with +RISCV_TEST_SUITE), or, in DII mode, after
 | Plusarg | Meaning |
 |---|---|
 | +TEST=name | Load bin/name.vhx (bin/name.elf in DII mode) |
-| +BINDIR=dir | Directory of test images |
+| +BINDIR=dir | Directory of test images (default ./bin) |
 | +TIMEOUT=n | Timeout in cycles (default 1e6) |
 | +RVFI_MAX=n | DII mode: stop after n RVFI packets |
 | +DBGROM=name | Load a debug ROM |
@@ -51,10 +51,12 @@ Notes for test writers:
 - Random bus errors never hit the 4 KB page at 0x8000_0000–0x8000_0FFF, so
   trap handlers and their data should live there when random errors are
   enabled. +INSTR_ERR_ADDR and +DATA_ERR_ADDR still fault inside that page.
-- With +PMODE=2 the pmode changes when the store to 0x8380_0180 completes on
-  the bus, while younger instructions may already be in flight. A switch
-  from RV32 to CHERIoT mode must therefore expect the switching store itself
-  to trap, and a switch back should be followed by a fence and fence.i.
+- With +PMODE=2, cheri_pmode_i changes in the cycle after the response to
+  the store to 0x8380_0180, while younger instructions may already be in
+  flight. Switch with the sequence in the integration guide
+  ([Switching cheri_pmode_i at run time](https://microsoft.github.io/cheriot-kudu/integration/clock-reset/#pmode-switch)):
+  interrupts off, the store, a poll of misa.X until it shows the new mode,
+  then fence.i. rtl_cov_pmode_switch is the reference test.
 
 ## Interface assumptions
 

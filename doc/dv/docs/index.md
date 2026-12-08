@@ -38,7 +38,9 @@ The micro-architecture is described in the companion
 ## Related resources
 
 - Design document: [microsoft.github.io/cheriot-kudu/design](https://microsoft.github.io/cheriot-kudu/design/)
+- Integration guide: [microsoft.github.io/cheriot-kudu/integration](https://microsoft.github.io/cheriot-kudu/integration/)
+- Testbench and simulation guide: [microsoft.github.io/cheriot-kudu/sim](https://microsoft.github.io/cheriot-kudu/sim/)
 - Repository: [github.com/microsoft/cheriot-kudu](https://github.com/microsoft/cheriot-kudu)
 - CHERIoT Sail model: [CHERIoT-Platform/cheriot-sail](https://github.com/CHERIoT-Platform/cheriot-sail)
 - TestRIG: [CHERIoT-Platform/TestRIG](https://github.com/CHERIoT-Platform/TestRIG/tree/dii-read-from-file)
-- FPGA platform: [cheriot-safe](https://github.com/CHERIoT-Platform/cheriot-safe)
+- FPGA platform: [cheriot-safe](https://github.com/microsoft/cheriot-safe)

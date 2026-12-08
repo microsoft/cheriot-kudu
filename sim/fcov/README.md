@@ -1386,7 +1386,7 @@ sample on chip-select.
 ## Formal verification of the fcov assertions
 
 JasperGold proves the SVAs of this model (the illegal-bin companions and the
-kudu_sva_* invariants) with **fv/fv_kudu_fcov.tcl**. The FV-only helper
+kudu_sva_* invariants) with **fv1/fv_kudu_fcov.tcl**. The FV-only helper
 lemmas at the end of the fcov files (**kudu_fvh_*** modules, compiled only
 with **+define+KUDU_FV_HELPERS**, and only with CHERIoT defined and
 KUDU_FCOV_OFF undefined, like their binds at the end of kudu_fcov_bind.sv)

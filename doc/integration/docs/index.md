@@ -8,8 +8,10 @@ see the [design document](https://microsoft.github.io/cheriot-kudu/design/).
 The [verification document](https://microsoft.github.io/cheriot-kudu/dv/)
 describes how the core is verified.
 
-CHERIoT-Kudu is a 32-bit RISC-V core (RV32IMC with B and A, plus the CHERIoT
-capability extension), with an in-order, dual-issue pipeline. The top module
+CHERIoT-Kudu is a 32-bit RISC-V core (RV32IMAC with the Zba, Zbb, Zbc and Zbs
+bit-manipulation extensions, plus the CHERIoT capability extension), with an
+in-order, dual-issue pipeline. In CHERIoT mode the integer base is RV32E:
+only x0 to x15 are usable. The top module
 is **kudu_top**
 ([rtl/kudu_top.sv](https://github.com/microsoft/cheriot-kudu/blob/main/rtl/kudu_top.sv)).
 

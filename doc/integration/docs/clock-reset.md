@@ -106,7 +106,10 @@ from reset:
 - **PCC** is still the executable root. In RV32 mode, jumps and traps
   change only its address.
 - **MTCC** and **MEPCC** keep the executable-root metadata. RV32 writes to
-  mtvec and mepc, and RV32 traps, change only their addresses.
+  mtvec and mepc, and RV32 traps, change only their addresses. The
+  exception is an RV32 write of mtvec with nonzero mode bits [1:0]: it clears
+  the MTCC tag, so the first trap after the switch sets cheri_fatal_err_o.
+  RV32 boot code must use direct mode.
 - **MTDC** (memory root) and **MScratchC** (sealing root) cannot be
   accessed in RV32 mode and still hold their reset values. mscratch in RV32
   mode is a separate register.

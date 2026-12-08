@@ -50,5 +50,5 @@ added to the integration manual.
   (`sim/fcov/kudu_fcov_lsu.sv`) at pmode 0 and 1, snapshot
   `/home/scratch/fortress/kunyanliu/fvall_20261115_171802` (`p{0,1}_lsu`).
   The assertion is kept and listed in `fcov_expected_cex`
-  (`fv/fv_kudu_fcov.tcl`), so FV reports it as an expected CEX; a simulation
+  (`fv1/fv_kudu_fcov.tcl`), so FV reports it as an expected CEX; a simulation
   that reaches this case still reports an assertion failure.

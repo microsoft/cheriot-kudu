@@ -52,7 +52,7 @@ see its --help.
 
 ### Running and checking
 
-The testbench reads images from **./bin**, so run from **&lt;outdir&gt;**:
+The debug ROM image is always read from **./bin** (+BINDIR applies only to the test image), so run from **&lt;outdir&gt;**:
 
 ```
 cd <outdir>

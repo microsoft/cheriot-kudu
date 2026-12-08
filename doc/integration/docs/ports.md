@@ -11,7 +11,7 @@ All ports of **kudu_top**
 |---|---|---|---|
 | **clk_i** | in | 1 | Core clock. Every port is synchronous to its rising edge. |
 | **rst_ni** | in | 1 | Active-low asynchronous reset. Release it synchronously to clk_i. |
-| **cheri_pmode_i** | in | 1 | 1 = CHERIoT mode, 0 = RV32 mode. Ignored when CHERIoTEn = 0. Static. |
+| **cheri_pmode_i** | in | 1 | 1 = CHERIoT mode, 0 = RV32 mode. Ignored when CHERIoTEn = 0. Normally static; software can switch it at run time (see [Switching cheri_pmode_i at run time](clock-reset.md#pmode-switch)). |
 | **hart_id_i** | in | 32 | Value of the mhartid CSR. Static. |
 | **boot_addr_i** | in | 32 | First fetch at {boot_addr_i[31:8], 0x80}; reset value of mtvec. Static. |
 

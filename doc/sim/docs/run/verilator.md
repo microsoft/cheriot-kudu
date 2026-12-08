@@ -46,8 +46,9 @@ the VCS file lists, add it here too.
 
 ## Run
 
-The model reads its test images from **./bin**, like plain-mode simv.
-Create the link once:
+Like plain-mode simv, the model reads its test images from +BINDIR
+(default **./bin**) and debug ROM images from **./bin**. Create the link
+once:
 
 ```
 cd sim/verilator

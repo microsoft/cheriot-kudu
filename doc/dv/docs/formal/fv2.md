@@ -3,8 +3,8 @@
 Documented in
 [fv2/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/README.md).
 The goal is to prove that kudu_top (KuduCfg1, CHERIoTEn = 1,
-cheri_pmode_i = 1) is observationally (trace) equivalent to the serial
-machine defined by cheriot-sail. The method follows the CHERIoT-Ibex formal
+cheri_pmode_i = 1; also KuduCfg2, KuduCfg3 and the CHERIoTEn = 0
+build) is observationally (trace) equivalent to the serial machine defined by cheriot-sail. The method follows the CHERIoT-Ibex formal
 flow, adapted to Kudu's dual-issue, scoreboarded pipeline.
 
 ## Method
@@ -18,30 +18,37 @@ flow, adapted to Kudu's dual-issue, scoreboarded pipeline.
 | Soundness | §6 | Checklist and limitations (§6.1) |
 | Running | §7, §8 | Layout and flow scripts (fv2/flow, fv2/check) |
 
-## Stages
+## Status
 
-| Stage | Scope | Status |
-|---|---|---|
-| 1 | Bounded per-instruction checks (ALU, branch, jump, CJALR, load/store, CSR, mult/div, single and dual issue) | Done 2026-11-18; re-closed 2026-11-27 on the reviewed harness |
-| 2 | Unbounded: invariants and step-ordered induction | Done 2026-11-24; re-closed 2026-11-27; re-closed at 2-cycle bus responses and with instruction-bus errors (E2E_IERR) 2026-12-02 |
-| 3 | Liveness: no deadlock or livelock, interrupts taken, WFI wakes | Done 2026-11-28 (open items in §5.3); rerun with E2E_IERR in progress (round c3) |
-| RV32 | CHERIoTEn = 0 build against the plain RV32 spec, stages 1–3 | Closed 2026-12-04 |
-| Data-bus errors, revocation | E2E_DERR and E2E_REVOKE models | Bounded checking only (2026-11-30) |
+This is the only place where the fv2 status is kept. The README records the
+results behind each entry (§4.4 variants, §5 stage results, §6.1 scope).
+Every result holds only under the assumptions and limitations of README §4.4
+and §6.1. "Closed" means no counterexample: every assertion proven, or
+undetermined at the required depth, with every cover hit.
+
+Last updated 2026-12-08.
+
+| Configuration / build | Stage 1 (bounded) | Stage 2 (induction) | Stage 3 (liveness) |
+|---|---|---|---|
+| KuduCfg1, default | Closed 2026-11-18; re-closed 2026-11-27 on the reviewed harness | Closed 2026-11-24; re-closed 2026-11-27 (round r10) and on the current harness in round c3 (2026-12-04..06) | Closed 2026-11-28; re-closed in round c3 (3a clean, 3b all lemmas, 3c 4/4 mutants killed) |
+| KuduCfg1, E2E_IERR (instruction-bus errors) | Closed 2026-12-02 | Closed 2026-12-02 at 2-cycle bus responses, re-confirmed at 1-cycle responses | Closed in round c3 (2026-12-04..06) |
+| KuduCfg1, CHERIoTEn = 0 (plain RV32 spec) | Closed 2026-12-04 | Closed 2026-12-04 | Closed 2026-12-04 |
+| KuduCfg2 (E2E_CFG2), default and E2E_IERR | Closed 2026-12-06 (covers 48/48) | Closed 2026-12-07 | Closed 2026-12-08 |
+| KuduCfg3 (E2E_CFG3), default | Closed 2026-12-08 (covers 48/48) | Closed 2026-12-08 | In progress: step and 3a clean; 3b and 3c running |
+| KuduCfg3 (E2E_CFG3), E2E_IERR | Closed 2026-12-08 (covers 48/48) | In progress: no counterexample so far | Not started |
+| Data-bus errors (E2E_DERR), revocation (E2E_REVOKE) | Bounded checking only (2026-11-30) | Deferred | Deferred |
+
+Other milestones:
+
+| Date | Item |
+|---|---|
+| 2026-11-25 | Review 1 harness fixes ([fv_review_1.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/fv_review_1.md)) |
+| 2026-11-26 | A (atomics) and B (bit-manipulation) extensions brought into scope |
+| 2026-11-29 | Mutation batch 3: reversed fixes of real Kudu bugs (README §5.2) |
+| 2026-11-30 | Mutation batch 4 (KUDU-002/008/051/052), caught under the E2E_DERR and E2E_REVOKE models |
 
 ## What the proof does not establish
 
-From §6.1 (see the README for the full tables):
-
-- CHERIoT mode only on the CHERIoT build; KuduCfg1 only, with the dcache and
-  DesignWare multiplier disabled.
-- No debug mode, dret, dcsr/dpc or triggers.
-- Several CSRs out of scope (mtvec/mepc access divergence, mip, mstatush,
-  counters, trigger/debug/PMP CSRs, cpuctrl).
-- Fixed bus timing bounds per proof; no self-modifying code.
-- Interrupt lines held until taken (matching integration issue INT-1).
-- No memory model: store-to-load data flow is not checked end to end.
-- Data-bus errors and revocation are only bounded-checked.
-- Divider and multiplier datapaths are assumed inside the harness and proven
-  separately ([Block proofs](blocks.md)).
-
-Every result holds only under these assumptions.
+The scope limits and open items are listed only in
+[README §6.1](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/README.md)
+and §4.4 (environment assumptions), so that they do not go stale here.

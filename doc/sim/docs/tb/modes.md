@@ -7,7 +7,7 @@ define (the **-dii** option of **vcscomp** or **vericomp**).
 |---|---|---|
 | Define | none | DII_SIM |
 | Used for | Hand-written tests, directed tests, random stress tests, riscv-tests, CoreMark, regressions | Replaying TestRIG-generated programs; coverage closure in **sim/run_dii** |
-| Test image | **bin/&lt;test&gt;.vhx** (64-bit hex words) | **&lt;BINDIR&gt;/&lt;test&gt;.elf** |
+| Test image | **&lt;BINDIR&gt;/&lt;test&gt;.vhx** (64-bit hex words) | **&lt;BINDIR&gt;/&lt;test&gt;.elf** |
 | Memory | 256 KB DRAM, 8 KB debug ROM, 4 KB TSRAM, fixed decoding | DPI sparse memory over the whole 4 GB address space, with a capability tag per 64-bit word |
 | MMIO test registers | Yes | No |
 | Bus errors | Random and by address | None |
@@ -25,8 +25,8 @@ both.
 The default. The image is a .vhx file produced by the test build scripts
 (**bin2vhx64.pl**), and is loaded with $readmemh into the DRAM array,
 starting at 0x8000_0000. With +DBGROM=&lt;name&gt;, **bin/&lt;name&gt;.vhx**
-is also loaded into the debug ROM. Plain mode reads images only from
-**./bin**; +BINDIR is ignored.
+is also loaded into the debug ROM. The test image is read from +BINDIR
+(default **./bin**); the debug ROM image is always read from **./bin**.
 
 Memory is a fixed set of arrays with fixed address decoding (see
 [Address map](address-map.md)). Every address outside the decoded regions

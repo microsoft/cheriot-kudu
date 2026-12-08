@@ -11,10 +11,10 @@ CHERIoT cores such as cheriot-ibex.
 |---|---|
 | Pipeline | Configurable 4, 5 or 6 stages (see [Pipeline configurations](architecture/configurations.md)) |
 | Issue | In-order, dual-issue |
-| ISA | RV32IMAC, Bitmanip (Zba, Zbb, Zbc, Zbs) |
+| ISA | RV32IMAC, Bitmanip (Zba, Zbb, Zbc, Zbs); RV32E-based (x0–x15) in CHERIoT mode |
 | Security | CHERIoT capability support, compatible with cheriot-ibex |
 | Modes | RV32 mode and CHERIoT mode, selected by the cheri_pmode_i input without rebuilding |
-| Performance | CoreMark 5.25/MHz |
+| Performance | CoreMark 5.25/MHz (KuduCfg1, RV32 mode, GCC 12.2 -Ofast with Zba/Zbb/Zbc/Zbs, zero-wait-state memory) |
 
 ## Block diagram
 
@@ -35,5 +35,8 @@ CHERIoT cores such as cheriot-ibex.
 
 ## Related resources
 
-- Simulation instructions: [sim/](https://github.com/microsoft/cheriot-kudu/tree/main/sim)
+- Integration guide: [microsoft.github.io/cheriot-kudu/integration](https://microsoft.github.io/cheriot-kudu/integration/)
+- Verification document: [microsoft.github.io/cheriot-kudu/dv](https://microsoft.github.io/cheriot-kudu/dv/)
+- Testbench and simulation guide: [microsoft.github.io/cheriot-kudu/sim](https://microsoft.github.io/cheriot-kudu/sim/)
+- Repository: [github.com/microsoft/cheriot-kudu](https://github.com/microsoft/cheriot-kudu)
 - FPGA emulation platform: [cheriot-safe](https://github.com/microsoft/cheriot-safe)

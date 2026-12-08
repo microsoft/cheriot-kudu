@@ -1,12 +1,12 @@
 # Kudu end-to-end formal verification (fv2)
 
-Goal: prove that kudu_top (KuduCfg1, CHERIoTEn=1, cheri_pmode_i=1) is
+Goal: prove that kudu_top (KuduCfg1, CHERIoTEn=1, cheri_pmode_i=1; KuduCfg2, KuduCfg3 and RV32 variants in §4.4) is
 observationally (trace) equivalent to the serial machine defined by
 cheriot-sail. The method follows CHERIoT-Ibex (Ploix, Armstrong, Melham et al.,
 arXiv 2502.04738; flow in cheriot-ibex/dv/formal), adapted to Kudu's dual-issue,
 scoreboarded pipeline.
 
-Status: stage 1 (bounded) complete 2026-11-18, see CEX_TRIAGE.md §1.6; stage 2 (induction) complete 2026-11-24 (§5.1); review 1 (fv_review_1.md) harness fixes 2026-11-25; A and B brought into scope 2026-11-26, and stages 1 and 2 re-closed on that harness 2026-11-27 (round r10 plus stage-1 base case); stage 3 (liveness) 3a/3b/3c done 2026-11-28 (§5.3); mutation batch 3 (reversed fixes of real Kudu bugs) 2026-11-29 (§5.2); mutation batch 4 (KUDU-002/008/051/052) 2026-11-30, caught under the new data-bus-error (E2E_DERR) and revocation (E2E_REVOKE) models, bounded checking only (§5.2). Stage 2 re-closed at 2-cycle bus responses (E2E_IRSP_MAX = E2E_DRSP_MAX = 2, with E2E_IERR) and re-confirmed at 1-cycle responses 2026-12-02 (§4.4), run from the cheriot-kudu repository. Instruction-bus errors (E2E_IERR, §4.4, replacing Env_NoInstrErr): stages 1 and 2 closed 2026-12-02 (s1a/s1c, rounds ck1/ck2/dg2). The CHERIoTEn = 0 build is closed against the plain RV32 spec, stages 1-3, 2026-12-04 (§4.4 "RV32 variant"). Round c3 (2026-12-04..06, current harness, §5.3): stage 2 of the default build re-closed, and stage 3 closed for both the default and the E2E_IERR build (3a clean, 3b all lemmas, 3c 4/4 killed), Live_R_IssTr by a 2-induction step (flow/stage3_live_step.tcl). KuduCfg2 (E2E_CFG2, 2026-12-06, §4.4 "KuduCfg2 variant"): stage 1 clean (default and E2E_IERR, covers 48/48); stage 2 closed for both builds 2026-12-07 (7 slow properties per build by 120 min reruns); stage 3 in progress (§6.1). KuduCfg3 (E2E_CFG3, §4.4 "KuduCfg3 variant"): started 2026-12-07. Data-bus errors (E2E_DERR) and revocation (E2E_REVOKE) remain bounded checking only; closing them is deferred (§6.1). Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
+Status: the current status of every stage, configuration and build is kept in one place, doc/dv/docs/formal/fv2.md (DV docs site, Formal > fv2 end-to-end proof). This README records the results behind it (§4.4, §5, §6.1) and the scope limits (§6.1). Every result holds only under the assumptions and limitations listed in §4.4 and §6.1. Nothing here is part of the regression
 or of fv1/ (the per-module and fcov FV flows, see fv1/README.md).
 
 ## 1. Toolchain
@@ -331,7 +331,7 @@ into scope on 2026-11-26; stages 1 and 2 were re-closed with them on
     in particular Env_FlushErr (flush only after a committed LS error), the
     AMO/complex issue rules and the one-outstanding-request protocol;
   - cpuctrl.dcache_en writes (cpuctrl is out of scope, see §6.1).
-- Memory responses (check/top.sv, as fv/fv_fcov_env.sv): a grant only
+- Memory responses (check/top.sv, as fv1/fv_fcov_env.sv): a grant only
   answers a pending request (Env_InstrGntReq, Env_DataGntReq); a fetch
   request is granted within 0-3 cycles (Env_InstrGntWithin) and a data
   request within 0-1 (Env_DataGntWithin); each grant gets exactly one
@@ -614,7 +614,12 @@ covered at 6/7/6 by a cover-only run). Stage 3 (default build): the
 stage3_live_step run passes, 3a has no cex (7 of 31 covers), 3b proves
 56 of 58 lemmas (R_TrsvSp by the step run; Live_D_HdMul timed out at 180 min,
 bound 78, and is proven in 4895 s when rerun alone with the other proven
-lemmas assumed, c2_s3b2, peak 324 GB), so 3b is closed; 3c is running; stage 3 with E2E_IERR is running.
+lemmas assumed, c2_s3b2, peak 324 GB), so 3b is closed; 3c kills 4/4 mutants
+(peak 398 GB). Stage 3 of the default build is closed (2026-12-07); stage 3
+with E2E_IERR: step run passes, 3a no cex (7 covers), 3b proves all 58
+lemmas (R_TrsvSp by the step run; Live_D_HdMul proved within the 180 min
+limit), 3c kills 4/4 mutants (peak 372 GB). KuduCfg2 is closed for stages
+1-3, default and E2E_IERR (2026-12-08).
 
 **KuduCfg3 variant (E2E_CFG3).** E2E_CFG3=1 builds kudu_top with KuduCfg3
 (6-stage). KuduCfg3 differs from KuduCfg1 only in IrStageBypass = 2'b00: the
@@ -623,7 +628,15 @@ fill_status_q alone (one more cycle from fetch to IR). No harness invariant
 names the write-through path, so the KuduCfg1 model (inv.sv, fetch.sv) is
 used unchanged; E2E_CFG2 and E2E_CFG3 cannot be combined. It combines with
 E2E_IERR. Runs: $E2E_TOOLS/kudu_e2e/cfg3_20261207 (pyslang clean for the
-default, E2E_IERR and liveness builds; stage 1 started 2026-12-07).
+default, E2E_IERR and liveness builds). Stage 1 (default and E2E_IERR): no
+cex (bounds min 8, median 9) and covers 48/48; Cov_Irq needs depth 17, so it
+is covered by a Cov_Irq-only run with set_max_trace_length 24 (c3_s1irq2,
+c3i_s1irq), and the fetch-base C_FetchIss*/C_FetchErr* covers (depth 6-9,
+beyond the base run's cap of 5) by cover-only runs to 12 (c3_fcov,
+c3i_fcov). Stage 2 (default, 929 properties): base 0 cex to 6, L0/L1/L2 no
+cex and every property proven or undetermined at 4; the 7 slow properties
+were given 120 min in the first pass and all passed (closed 2026-12-08).
+Stage 2 with E2E_IERR and stage 3 are running.
 
 ## 5. Stages
 
@@ -1085,7 +1098,7 @@ Configuration and scope:
 | Limitation | Assumption / where | Consequence | Status |
 |---|---|---|---|
 | CHERIoT mode only | Env_Pmode (top.sv) | a CHERIoTEn = 1 core run with cheri_pmode_i = 0 is not verified; the CHERIoTEn = 0 build is verified separately against the plain RV32 spec (E2E_RV32, §4.4 "RV32 variant") | partly closed 2026-12-04 (CHERIoTEn = 0 build) |
-| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x, the dcache and the DesignWare multiplier are not verified end to end; KuduCfg2 and KuduCfg3 are in progress (E2E_CFG2/E2E_CFG3, rows below) | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
+| One configuration | KuduCfg1 with DCacheEn = 0, UseDWMult = 0 (top.sv) | KuduCfg1x, the dcache and the DesignWare multiplier are not verified end to end; KuduCfg2 is closed and KuduCfg3 is in progress (E2E_CFG2/E2E_CFG3, rows below) | open; dcache verified separately by decision 2026-12-02 (dcache/README.md, §4.4), its forwarding consumers and Env_* assumptions remain open (review 1 gap 5) |
 | No debug | Env_NoDebugReq; Scope_NoBrkpt | debug mode, dret, dcsr/dpc, triggers not verified | by decision 2026-11-18 |
 | CSR scope | Env_InsnScope (insn_in_scope) | mtvec/mepc accesses (a known Kudu/Sail divergence), mip, mstatush, counters (KUDU-019 sits here), trigger/debug/PMP CSRs, cpuctrl, and the unknown-CSR trap are not verified; the spec gets mcycle = 0, mcounteren = 0 | open |
 | Wrong-path pruning | Env_InsnScope applies to every valid IR entry, including entries later flushed | wrong-path side effects of an out-of-scope CSR instruction are not explored | open (review 2 gap 5) |
@@ -1118,13 +1131,14 @@ Lemmas and proof method:
 | Divider datapath | Env_DivLemma | inside the e2e harness the divider result is assumed; covered instead by the divfv Jasper proof and z3 (RTL half) and by inspection (Sail half) | Sail half by inspection |
 | Multiplier datapath | Env_MulLemma | the same, covered by LEC, mulpipe and mulnarrow | proven outside the harness |
 | Formal-only RTL | +define+KUDU_FORMAL_RTL (regfile read mux) | the proven regfile read path is not the synthesised one (trivially equivalent) | SEC not run (review 1 gap 11) |
+| Bound-2 induction | stage-2 L0 step: every property assumed with assume -from_assert -bound 2 | for properties with \|=>, $past or $stable (Bus_*ReqHold, Harness_PastValidSoon, some Inv_E_*), the soundness of the step relies on the JasperGold semantics of -bound (no failure within the bound), as documented; this has not been confirmed with a targeted mutant | open (review 2 gap 4) |
 | Reset values | PC_Boot only; the first pre-state is copied from Kudu | Kudu's reset values of the root capabilities and CSRs are not compared with Sail's | open (review 2 gap 2) |
 | Shadow writes | cmt_chk excludes shadow entries | a trap-shadow register or CSR write is caught only indirectly (later Reg_Cont) | open (review 2 gap 3) |
 | DUT-sourced constants | misa, vendor/arch/impl IDs from Kudu / csr_pkg | not independently checked | open (review 1 gap 10) |
 | Liveness bounds | stage 3 Live_* bounded-response form | proven bounds (up to 14900 cycles) are only upper bounds; 23 of the 31 Cov_Live_* covers are not yet hit (default build, round c3; 25 with E2E_IERR), and the native s_eventually forms stay undetermined (§5.3) | open items in §5.3 |
 | E2E_IERR | stage 3 | stages 1 and 2 are closed with it (2026-12-02: s1a/s1c, rounds ck1, ck2, dg2); stage 3 with it is closed (round c3, 2026-12-06: 3a clean, 3b all lemmas, 3c 4/4), as for the default build, which also re-closed stage 2 on the current harness. Live_R_IssTr and Live_R_TrsvSp rest on a 2-induction step plus a bounded base case (§5.3) | closed 2026-12-06 |
-| KuduCfg2 | E2E_CFG2 (stages 1 and 2 closed, stage 3 in progress) | the second pipeline configuration (IR stage is a 2-entry stage_fifo, compressed decoding in IF, BTB/JTB prediction, no ALT, RdataBypass) has its own front-end invariants (inv.sv, fetch.sv under E2E_CFG2); stage 1 is clean (default and E2E_IERR, covers 48/48); stage 2 (default and E2E_IERR): base 0 cex to 6, every step property passes or is proven except the 7 known-slow L0 entries (Mem_GoReq/GoTrap, Inv_F_LsqTrap, Inv_F_LsqCause, Inv_H_AluIss_X[11]), which timed out at bound 3 and pass in 120 min reruns (stage 2 closed 2026-12-07); stage 3 default: step and 3a clean (7 covers), 3b closed (Live_D_HdMul by a resume run), 3c running; stage 3 with E2E_IERR running | in progress 2026-12-07 |
-| KuduCfg3 | E2E_CFG3 (not yet closed) | the 6-stage configuration (KuduCfg1 with IrStageBypass = 00, no s0 write-through) reuses the KuduCfg1 model; stage 1 started 2026-12-07 | in progress 2026-12-07 |
+| KuduCfg2 | E2E_CFG2 (stages 1-3 closed, default and E2E_IERR) | the second pipeline configuration (IR stage is a 2-entry stage_fifo, compressed decoding in IF, BTB/JTB prediction, no ALT, RdataBypass) has its own front-end invariants (inv.sv, fetch.sv under E2E_CFG2); stage 1 is clean (default and E2E_IERR, covers 48/48); stage 2 (default and E2E_IERR): base 0 cex to 6, every step property passes or is proven except the 7 known-slow L0 entries (Mem_GoReq/GoTrap, Inv_F_LsqTrap, Inv_F_LsqCause, Inv_H_AluIss_X[11]), which timed out at bound 3 and pass in 120 min reruns (stage 2 closed 2026-12-07); stage 3 default: step and 3a clean (7 covers), 3b closed (Live_D_HdMul by a resume run), 3c 4/4 killed, so stage 3 of the default build is closed 2026-12-07; stage 3 with E2E_IERR: step, 3a clean, 3b all lemmas, 3c 4/4 killed | closed 2026-12-08 (same residual limits as KuduCfg1: DERR/REVOKE bounded only, default bus timing for stage 3) |
+| KuduCfg3 | E2E_CFG3 (not yet closed) | the 6-stage configuration (KuduCfg1 with IrStageBypass = 00, no s0 write-through) reuses the KuduCfg1 model; stage 1 clean (default and E2E_IERR, covers 48/48 with deeper cover-only runs for Cov_Irq and the fetch covers); stage 2 default closed; stage 2 with E2E_IERR and stage 3 running | in progress 2026-12-08 |
 | E2E_DERR, E2E_REVOKE | bounded only | from-reset BMC (about 10-13 cycles) plus deep hunts from covered prefixes (§5.2 batch 4); the Inv_* invariants are not extended, so there is no induction (stage 2) or liveness (stage 3) proof under these models, and a bug deeper than the hunt is missed | open, deferred 2026-12-06. Closing needs invariants for error-carrying LSQ/follower entries in place of Inv_F_LsqNoBerr/Inv_F_NoBerr (DERR) and for pending tag clears in place of Inv_F_NoRvk (REVOKE); estimated 4-7 days wall for DERR alone, 1-2 weeks for both (licence-bound) |
 
 ## 7. Layout
@@ -1136,6 +1150,7 @@ Lemmas and proof method:
 | fv2/fv_review_*.md | external reviews of the proof and their action items |
 | fv2/check/ | harness: top wrapper, abstraction, follower, checks; inv.sv holds the stage-2 invariants; fetch.sv is the instruction-fetch consistency check (§4.4); live.sv the stage-3 liveness properties (only with +define+E2E_LIVE, §5.3) |
 | fv2/spec/ | spec_api wrapper adapted from Ibex, native-function stubs, CHERI helpers |
+| fv2/dcache/ | block-level dcache proofs (dcfv coherence, ls_pipeline equivalence and forwarding), see dcache/README.md |
 | fv2/div/ | block-level divider proof (divfv.sv/.tcl, udiv_z3.py, mut/*.diff) |
 | fv2/mult/ | multiplier lemma proofs (Conformal LEC + Jasper), run_mult.sh, spec_mul_check.sh |
 | fv2/mut/ | mutation batches (§5.2): mut.diff + mut.tcl per mutant, tcl/ templates, run_mutant.sh |
@@ -1149,7 +1164,10 @@ Lemmas and proof method:
 ## 8. Running the flow
 
 All commands run from a login shell on the LSF cluster. Jasper licences are
-scarce: run at most 4 Jasper jobs at a time. Each job needs about 64-110 GB (r10 l0s0 peaked at 107 GB).
+scarce. Keep the number of live Jasper jobs (running, queued and suspended)
+within the site licence limit. queue8.sh and similar launchers take that
+limit as MAX. Most stage-1 and stage-2 jobs need about 64-110 GB (r10 l0s0
+peaked at 107 GB). Stage 3 needs far more (§8.5).
 
 ### 8.1 Toolchain and spec
 
@@ -1312,6 +1330,13 @@ generated run.tcl for deeper runs. In res.txt, "undetermined N" means no cex
 to depth N; record the bounds in the §5 table. Stage 1 is closed when every
 cover is covered and no assert has a cex.
 
+The cover template stops at depth 16 (set_max_trace_length 16). On KuduCfg3,
+which has the extra IR stage, Cov_Irq needs 17, so it reports "undetermined 16"
+there. That is a depth limit, not a hole. Rerun the missing covers alone with
+a deeper cap. For example, select `regexp {\.Cov_Irq$}`, set
+set_max_trace_length 24 and give a 600 min limit (KuduCfg3 runs c3_s1irq2 and
+c3i_s1irq: covered at 17).
+
 ### 8.4 Stage 2 (induction, §5.1)
 
 flow/stage2_step.tcl is the step-mode base (free initial state, rst_ni high,
@@ -1330,8 +1355,8 @@ $FL/mkrun.sh $FL/stage2_fetch_base.tcl ${R}base 80 240
 nohup bash $FL/queue8.sh ${R}{l0s0,l0s1,l1,l2,base}/go.sh > ${R}_queue.log 2>&1 &
 ```
 
-queue8.sh runs the jobs in order, at most 4 at a time (MAX=<n> overrides;
-about 12-16 h in total with 2). If other Jasper jobs are already running, list their PIDs in
+queue8.sh runs the jobs in order, at most MAX at a time (default 4; set
+MAX=<n> to the licences you may use; about 12-16 h in total with 2). If other Jasper jobs are already running, list their PIDs in
 EXT_PIDS (for example EXT_PIDS="1234 5678" nohup bash ...) so they count
 toward the limit. In res.txt (trace length 3), "undetermined 4" is a passing step,
 "cex 3" a step failure (a VCD is saved) and "undetermined 3" a time-out;
@@ -1345,6 +1370,27 @@ property passes its step and the base job (and the stage-1 assert BMC as the
 base case of the other properties) shows no cex. Record each failure and its
 fix in CEX_TRIAGE.md.
 
+Larger configurations (KuduCfg2, KuduCfg3, or more properties) are too slow
+with 2 L0 shards: c2_s2 reached 86 of 815 in 90 min. Split L0 into 8 shards
+instead. Each shard needs about 100 GB; run it with -m 100 -t 600. L1 and L2
+need about 70 GB.
+
+```
+for k in 0 1 2 3 4 5 6 7; do $FL/mkrun.sh $FL/stage2_step.tcl ${R}l0s$k 100 600
+  python3 $FL/mkfinal8.py ${R}l0s$k ${R}l0s$k 0 $k 8; done
+```
+
+Run the known-slow entries of each shard at 120 min from the start: in each
+generated run.tcl, split `foreach p [concat $retry $myslow]` so that $myslow
+runs after a `set_prove_time_limit 120m`. At the 45 min retry limit they
+time out on every configuration so far.
+
+stage2_fetch_base.tcl caps the from-reset BMC at depth 5, which covers the
+asserts (the induction needs only depth 3). Its C_Fetch* covers need depth
+6-7 on KuduCfg3, and 8-9 for C_FetchErr* with E2E_IERR. At the cap they
+report "undetermined 5". Confirm them with a covers-only copy at cap 12
+(KuduCfg3 runs c3_fcov, c3i_fcov).
+
 ### 8.5 Stage 3 (liveness, §5.3)
 
 All four templates source flow/stage3_setup.tcl, which builds the harness
@@ -1353,9 +1399,9 @@ with +define+E2E_LIVE (check/live.sv); stages 1 and 2 are unaffected.
 | Template | Content | Typical job |
 |---|---|---|
 | flow/stage3_live_bmc.tcl | 3a: from-reset BMC of Live_* and Cov_Live_*, depth 24 | -m 80 -t 180 |
-| flow/stage3_live_prove.tcl | 3b: unbounded proof from reset, lemma by lemma (proven lemmas assumed for the next); helperRe selects the assumed invariants (default all Inv_/Mem_) | -m 110 -t 1200 |
+| flow/stage3_live_prove.tcl | 3b: unbounded proof from reset, lemma by lemma (proven lemmas assumed for the next); helperRe selects the assumed invariants (default all Inv_/Mem_) | -m 110 -t 1200 (KuduCfg1). Live_D_HdMul needed 324 GB on KuduCfg2; run it alone in a resume run (proven lemmas assumed) with -m 330 -t 1440 |
 | flow/stage3_live_step.tcl | 3b: 2-induction step (free state, all asserts assumed for 2 cycles) of Live_R_TrsvTs, R_TrsvSp and R_IssTr; run once per build next to stage3_live_prove.tcl, which assumes the stepLemmas on their base case | -m 110 -t 600 |
-| flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 240 min each), VCDs in mut_<name>/ | -m 280 -t 1440 (CmplxNoDone peaked at 264 GB) |
+| flow/stage3_live_mut.tcl | 3c: deadlock mutants, re-elaborated per mutant, with E2E_LIVE_NATIVE; res.txt says KILLED or SURVIVED per mutant (BMC to depth 80, 240 min each), VCDs in mut_<name>/ | -m 280 -t 1440 on KuduCfg1 (CmplxNoDone peaked at 264 GB); -m 400 -t 1440 on KuduCfg2/3 (398 GB peak); about 13 h for the 4 mutants |
 
 ```
 R=$E2E_TOOLS/kudu_e2e/s3bmc_$(date +%Y%m%d_%H%M%S)

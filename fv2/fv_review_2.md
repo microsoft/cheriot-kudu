@@ -177,3 +177,19 @@ that mip (after its register delay) equals the irq inputs.
    the step method is sound for the new bus checks.
 3. Reset_* asserts and Cmt_ShadowNoWr (gaps 2-3), added to the next round.
 4. Wrong-path scope (gap 5) and B extension (gap 6), as scope extensions.
+
+## Resolution status (added 2026-12-08)
+
+This review is a snapshot. The status of each gap is below. Open limits are
+tracked in README.md §6.1.
+
+| # | Status |
+|---|---|
+| 1 | Closed. Every round-8 cex was a missing invariant (pending x16+ writes, trigger state, untagged capability store data), not a regfile bug. The fixes were made in round 9 (CEX_TRIAGE §6.1), and stage 2 was re-closed in round r10. |
+| 2 | Open (§6.1 "Reset values"). |
+| 3 | Open (§6.1 "Shadow writes"). |
+| 4 | Open (§6.1 "Bound-2 induction"). The JasperGold documentation of assume -from_assert -bound N says that the original assertion "cannot produce a CEX within the bound". The bound is therefore on the failure cycle, and an assumed \|=> copy does not constrain the cycle being proven. This was noted on 2026-11-24, before the review. The suggested confirming mutant (drop instr_req_o before the grant) has not been run. |
+| 5 | Open (§6.1 "Wrong-path pruning"). |
+| 6 | Closed. The B extension (Zba/Zbb/Zbc/Zbs) has been in scope since 2026-11-26. |
+| 7 | Open (§6.1 "mip from Kudu"). |
+| 8 | Not tracked further (lint only). |

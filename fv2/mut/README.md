@@ -18,7 +18,11 @@ The original runs were made in scratch directories under
 | `<batch>/<mutant>/mut.tcl` | Per-mutant settings: `act` (activation condition), `pre` (the asserts to step), and `cfg(<tag>,...)`. |
 | `batch4/orig/` | Baseline: no `mut.diff` (unmutated RTL). Its `act` depends on the template's mode. |
 
-Every `mut.diff` applies to the current `rtl/` with no offset or fuzz:
+Every `mut.diff` applies to the current `rtl/` without fuzz, as `run_mutant.sh`
+requires (`--fuzz=0`). As of 2026-12-08, batch1/m6_mret and
+batch3/k001_mtvecrmw apply with an offset of 5 lines, because
+rtl/cs_registers.sv has changed since. The other diffs apply exactly.
+Recheck with:
 
     patch --dry-run -p1 < fv2/mut/<batch>/<mutant>/mut.diff     # from the repo root
 

@@ -72,11 +72,16 @@ ROMs (see [sim/tests/dbg_test*.c and debug_rom*.S](https://github.com/microsoft/
 Random TSRAM data errors are not gated by err_enable; only by
 +DATA_ERR_RATE.
 
-With +PMODE=2, the mode changes when the store to the pmode register
-completes on the bus (the register output is delayed one cycle), while
-younger instructions may already be in flight. A switch from RV32 to
-CHERIoT mode must therefore expect the switching store itself to trap, and
-a switch back should be followed by fence and fence.i.
+With +PMODE=2, cheri_pmode_i changes in the cycle after the response
+(data_rvalid) of the store to the pmode register, while younger instructions
+may already have been fetched and decoded in the old mode. Switch with the
+sequence in the integration guide,
+[Switching cheri_pmode_i at run time](https://microsoft.github.io/cheriot-kudu/integration/clock-reset/#pmode-switch):
+interrupts off, the store, a poll of misa.X (bit 23) until it shows the new
+mode, then fence.i, with only mode-independent instructions in between. The
+SW_TO1 and SW_TO0 macros in
+[sim/tests_2/rtl_cov_pmode_switch/test.S](https://github.com/microsoft/cheriot-kudu/blob/main/sim/tests_2/rtl_cov_pmode_switch/test.S)
+are working examples.
 
 ### UART and tohost
 

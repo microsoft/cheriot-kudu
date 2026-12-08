@@ -36,9 +36,9 @@ The compile options are described with each simulator:
 
 | Plusarg | Default | Mode | Effect |
 |---|---|---|---|
-| +TEST=&lt;name&gt; | hello_world | Both | Plain mode loads **./bin/&lt;name&gt;.vhx**; DII mode loads **&lt;BINDIR&gt;/&lt;name&gt;.elf** |
-| +BINDIR=&lt;dir&gt; | ./bin | DII | Directory of the ELF files. Ignored in plain mode |
-| +DBGROM=&lt;name&gt; | none | Plain | Loads **./bin/&lt;name&gt;.vhx** into the debug ROM at 0x8400_0000 |
+| +TEST=&lt;name&gt; | hello_world | Both | Plain mode loads **&lt;BINDIR&gt;/&lt;name&gt;.vhx**; DII mode loads **&lt;BINDIR&gt;/&lt;name&gt;.elf** |
+| +BINDIR=&lt;dir&gt; | ./bin | Both | Directory of the test images (.vhx in plain mode, .elf in DII mode). A missing image is not fatal: $readmemh warns and the run ends at +TIMEOUT |
+| +DBGROM=&lt;name&gt; | none | Plain | Loads **./bin/&lt;name&gt;.vhx** into the debug ROM at 0x8400_0000. Always read from ./bin; +BINDIR does not apply |
 | +TIMEOUT=&lt;cycles&gt; | 1000000 | Both | Stop after this many clock cycles |
 | +RVFI_MAX=&lt;n&gt; | 1000 | DII | Stop after n retired instructions |
 | +BOOT_ADDR=&lt;hex&gt; | 80000000 | Both | boot_addr_i. The first fetch is at {BOOT_ADDR[31:8], 0x80} |

@@ -2,42 +2,47 @@
 
 All Kudu formal work is formal property verification (FPV) with Cadence
 JasperGold 2024.03. The scripts, file lists and FV-only SystemVerilog are in
-**fv/**. This document describes the flows; the per-bug results are in
+**fv1/**. This document describes the flows; the per-bug results are in
 **sim/testplan/bug_logs_3.md** and **sim/testplan/fcov_bug_crosscheck.md**.
 
 | Flow | Script | Properties | File list |
 |---|---|---|---|
-| Design-assertion groups | **fv/fv_kudu.tcl** | **fv/module_fv_ext.sv**, one **KUDU_FORMAL_G*** group per run | **fv/kudu.jp.f** |
-| Coverage-model SVAs | **fv/fv_kudu_fcov.tcl** | every SVA of the functional coverage model (**sim/fcov**), plus its FV helper lemmas | **fv/kudu_fcov.jp.f** |
-| Block level | **fv/fv_*_fifo.tcl**, **fv/fv_lsu_if.tcl** | the **FORMAL**-guarded properties inside single RTL modules | inline **analyze** |
+| Design-assertion groups | **fv1/fv_kudu.tcl** | **fv1/module_fv_ext.sv**, one **KUDU_FORMAL_G*** group per run | **fv1/kudu.jp.f** |
+| Coverage-model SVAs | **fv1/fv_kudu_fcov.tcl** | every SVA of the functional coverage model (**sim/fcov**), plus its FV helper lemmas | **fv1/kudu_fcov.jp.f** |
+| Coverage-hole reachability | **fv1/fv_hr_holes.tcl** | covers and asserts for code-coverage holes that simulation cannot hit, plus the G0_Long helper lemmas | **fv1/kudu.jp.f** |
+| Block level | **fv1/fv_*_fifo.tcl** | the **FORMAL**-guarded properties inside single RTL modules | inline **analyze** |
 
-The two top-level flows prove on **kudu_top** with **KuduCfg1** and
-**CHERIoTEn = 1** only. Cfg1x/2/3, the DesignWare multiplier and
-CHERIoTEn = 0 hardware have never been checked formally. Neither flow is the
-end-to-end Sail equivalence proof described at the end of this document.
+The top-level flows here prove on **kudu_top** with **KuduCfg1** and
+**CHERIoTEn = 1** only. None of them is an end-to-end Sail equivalence
+proof. That proof is in **fv2/** (**fv2/README.md**). It checks Kudu
+against the CHERIoT Sail model for KuduCfg1, KuduCfg2 and KuduCfg3
+(KuduCfg3 still in progress), and checks the CHERIoTEn = 0 build against the
+RV32 Sail model. See "End-to-end formal verification (fv2)" below. KuduCfg1x,
+the dcache inside the core and the DesignWare multiplier are not checked by
+either flow (fv2 has separate block-level dcache and multiplier proofs).
 
 ## Running JasperGold
 
 JasperGold needs a licence, which is only reachable from the LSF farm, so
-every run goes through **submit -i**. Interactive (GUI), from **fv/**:
+every run goes through **submit -i**. Interactive (GUI), from **fv1/**:
 
 ```
-cd fv
+cd fv1
 ./run_jg                  # submit -ig jg -fpv -allow_unsupported_OS
 source fv_kudu.tcl        # or fv_kudu_fcov.tcl
 ```
 
 Batch, with the project directory on the scratch disk so that
-**fv/jgproject** is not touched:
+**fv1/jgproject** is not touched:
 
 ```
-cd fv
+cd fv1
 submit -i -m 32 -t <minutes> /home/cad/tools/cadence/jasper/jasper_2024.03/bin/jg \
     -batch -fpv -allow_unsupported_OS -proj <scratch>/jgproj <scratch>/w.tcl > <scratch>/jg.out 2>&1
 ```
 
 **w.tcl** sources one of the scripts, calls a run procedure and ends with
-**exit**. The scripts use paths relative to **fv/** (**../rtl**, **../sim**),
+**exit**. The scripts use paths relative to **fv1/** (**../rtl**, **../sim**),
 so always launch from there. The clean coverage-model run takes several hours
 per pmode; run pmode 0 and 1 as two concurrent jobs.
 
@@ -67,7 +72,7 @@ The soundness rules both flows follow:
 
 ## Flow 1: design-assertion groups (fv_kudu.tcl)
 
-**fv/module_fv_ext.sv** binds one **<module>_fv_ext** extension into each
+**fv1/module_fv_ext.sv** binds one **<module>_fv_ext** extension into each
 major RTL module (issuer, committer, prefetch_buffer64, ls_pipeline,
 mult_pipeline, alu_pipeline, dcache, kudu_top). Its asserts are split into
 groups, each enabled by a define, so every group is a separate, small proof
@@ -118,10 +123,10 @@ ALT fetch logic (no AltEnable override). Covergroups are skipped (VERI-9060).
 
 | File | Purpose |
 |---|---|
-| **fv/fv_kudu_fcov.tcl** | **fcov_setup**, **run_fcov_clean**, **run_fcov**, **run_fcov_all**, **fcov_cex_vcd**, and the expected-CEX list **fcov_expected_cex**, which maps open or waived bugs to their assertions |
-| **fv/kudu_fcov.jp.f** | RTL without **SYNTHESIS** (the binds use simulation-only RTL signals), tracer, **module_fv_ext_fcov.sv** (empty; used instead of **module_fv_ext.sv**), **fv_fcov_env.sv**, then the fcov files with **kudu_fcov_bind.sv** last. **kudu_fcov_isa.sv** is left out (no SVAs; it binds into the RVFI tracer) |
-| **fv/fv_fcov_env.sv** | the only environment assumptions (below) |
-| **fv/fcov_order_p0.txt**, **fv/fcov_order_p1.txt** | proof order for **run_fcov_clean** |
+| **fv1/fv_kudu_fcov.tcl** | **fcov_setup**, **run_fcov_clean**, **run_fcov**, **run_fcov_all**, **fcov_cex_vcd**, and the expected-CEX list **fcov_expected_cex**, which maps open or waived bugs to their assertions |
+| **fv1/kudu_fcov.jp.f** | RTL without **SYNTHESIS** (the binds use simulation-only RTL signals), tracer, **module_fv_ext_fcov.sv** (empty; used instead of **module_fv_ext.sv**), **fv_fcov_env.sv**, then the fcov files with **kudu_fcov_bind.sv** last. **kudu_fcov_isa.sv** is left out (no SVAs; it binds into the RVFI tracer) |
+| **fv1/fv_fcov_env.sv** | the only environment assumptions (below) |
+| **fv1/fcov_order_p0.txt**, **fv1/fcov_order_p1.txt** | proof order for **run_fcov_clean** |
 
 ### Environment (fv_fcov_env.sv)
 
@@ -241,64 +246,95 @@ lemmas. The current expected CEX is **AssertEarlyLoadSplitInRegion**
 
 ## Block-level flows
 
-**fv/fv_ir_dual_fifo.tcl**, **fv_sbd_dual_fifo.tcl**, **fv_stage_fifo.tcl** and
+**fv1/fv_ir_dual_fifo.tcl**, **fv_sbd_dual_fifo.tcl**, **fv_stage_fifo.tcl** and
 **fv_wt_fifo.tcl** prove the **FORMAL**-guarded properties inside
 **dual_fifo.sv**, **stage_fifo.sv** and **wt_fifo.sv** in the configurations
 used by the IR stage and the scoreboard, with an 8-bit data width to keep the
-runs short. **fv_lsu_if.tcl** elaborates **-top lus_if**, which does not
-match the **lsu_if** module, and **lsu_if.sv** has no FORMAL properties; it is
-not a working flow.
+runs short. **lsu_if.sv** has no FORMAL properties, so there is no lsu_if
+block-level flow. (The fv_lsu_if.tcl of the original fv/ tree elaborated
+**-top lus_if** and never worked; it was not carried over.)
+
+## Coverage-hole reachability (fv_hr_holes.tcl)
+
+**run_hr_holes [<summary file>]** checks code-coverage holes that the
+simulation campaign never hit. It uses the same setup as G0_Long: it
+analyzes **kudu.jp.f** with **KUDU_FORMAL_G0_Long**, proves the 68 helper
+lemmas one by one and assumes the proven ones. It then adds, for each hole:
+
+- a cover, which must be unreachable;
+- the same condition as an assert, which must be proven;
+- sanity covers on the neighbouring states, which must be covered, so that a
+  vacuous environment cannot pass.
+
+Each property prints a **HRRES <property> <status> <trace length>** line.
+
+| Hole | Cover / assert | Result (2026-11-28) |
+|---|---|---|
+| **issuer.sv** 596, CSM_WAIT_CMPLX and **cmt_err_i** | **hr_cmplx_cmt_err** / **hr_a_cmplx_cmt_err** | unreachable / proven |
+| **lsu_if.sv** 112, DLY1 and **flush_i** | **hr_dly1_flush** / **hr_a_dly1_flush** | unreachable / proven |
+
+The sanity covers (CSM_WAIT_CMPLX, DLY1, CSM_WAIT_FINAL with
+**cmt_err_i**) are covered in 5-8 cycles. A batch run of this script on
+2026-11-29 reproduced every result (all 68 helpers proven, about 10 minutes
+of wall time once licences are available). The results hold only under the
+global assumptions listed in Flow 1: PMODE = 1 and the 1-cycle data bus.
+The holes are listed in **sim/testplan/README.md** (Unreachable coverage
+holes).
 
 ## Limits of the current evidence
 
-- Only KuduCfg1 with CHERIoTEn = 1 is proven (both pmodes for the fcov flow,
-  pmode 1 only for **fv_kudu.tcl**).
+These limits apply to the fv1 flows. The end-to-end flow (fv2) has its own
+list in **fv2/README.md** §6.1.
+
+- Only KuduCfg1 with CHERIoTEn = 1 is proven here (both pmodes for the fcov
+  flow, pmode 1 only for **fv_kudu.tcl**).
 - The bus assumptions bound the grant latency and fix the response timing;
   longer stalls are covered only by simulation.
 - An undetermined property is not a proof. Check each run summary for
   **FINAL_OPEN** lines.
-- Proven asserts are safety properties; there is no liveness proof.
+- Proven asserts are safety properties; these flows have no liveness proof.
+  fv2 stage 3 proves bounded-response liveness (**fv2/README.md** §5.3).
 
-## End-to-end formal verification (planned)
+## End-to-end formal verification (fv2)
 
-Use the CHERIoT-Ibex formal flow as the reference for a Kudu end-to-end FV
-environment. The objective is architectural trace equivalence between Sail and
-RTL, allowing RTL implementation cycles with no architectural event.
+The end-to-end proof is in **fv2/**, described in **fv2/README.md**. It
+checks architectural equivalence between Kudu and the CHERIoT Sail model,
+compiled to SystemVerilog, with JasperGold. RTL cycles with no architectural
+event are allowed. The method follows the CHERIoT-Ibex formal flow
+([CHERIoT-Ibex formal documentation][ibex-formal]). Unlike that flow, the
+Kudu harness and spec build are in this repository, and it has a liveness
+stage. The proof has three stages:
 
-The public [CHERIoT-Ibex formal documentation][ibex-formal] describes
-**psgen**-generated proof SystemVerilog, a Sail-to-SystemVerilog translation,
-and JasperGold. It explicitly labels the flow work in progress, with no
-current liveness proof. Its documented restrictions include **ResetAll = 1**,
-disabled clock gating, and exclusions for stack zeroing and
-reservation/revocation. These are limitations to review when planning Kudu
-work, not assumptions that may silently be transferred to a Kudu sign-off.
+1. bounded checking from reset;
+2. step-ordered induction, which gives an unbounded safety proof;
+3. bounded-response liveness.
 
-**Development status supplied for this plan:** this end-to-end FV work is
-currently under development by **SCI Semiconductors**. Kudu adoption, proof
-scope and completion must be tracked explicitly; this document does not claim
-that an end-to-end Kudu proof already exists. The SCI development assignment
-is project-provided status; the public upstream documentation independently
-supports the work-in-progress assessment, not that assignment or a completion
-claim.
+Status is kept in **doc/dv/docs/formal/fv2.md**; assumptions and open limits
+are in **fv2/README.md** (§4.4, §6.1). Counterexamples are tracked in **fv2/CEX_TRIAGE.md**.
+External reviews and their action items are in **fv2/fv_review_*.md**.
 
-For Kudu, the proof plan must define:
+When this plan was written, the end-to-end work was assigned to **SCI
+Semiconductors** (project-provided status). The fv2 flow is the in-repository
+implementation. The table maps the obligations of the original plan to where
+fv2 addresses them:
 
-| Obligation | Kudu-specific concern |
-|---|---|
-| Initial-state correspondence | Reset, integer/capability registers, PCC, CSRs, memory and tags |
-| Architectural step correspondence | Correctly order both issue/retirement slots and variable-latency results; distinguish stuttering from missing or duplicated events |
-| Instruction semantics | Enabled RV32 and CHERIoT operations, compressed aliases, capability bounds, permissions and sealing |
-| Memory correspondence | Loads/stores, tags, LR/SC, AMO multi-step implementation, revocation and memory errors |
-| Control-flow correspondence | Branch/JAL/CJALR, prediction recovery, faults, traps, debug and interrupts within the supported model |
-| Precise side effects | Killed instructions must not update architectural state; exceptions must identify the correct instruction |
-| Progress | State environmental fairness assumptions and distinguish safety proofs from liveness/progress proofs |
-| Configuration coverage | Record exactly which parameter sets, ISA features and modes each proof covers |
+| Obligation | Kudu-specific concern | fv2 |
+|---|---|---|
+| Initial-state correspondence | Reset, integer/capability registers, PCC, CSRs, memory and tags | PC_Boot only. The first pre-state is copied from Kudu, so reset values are not compared with Sail (§6.1 "Reset values") |
+| Architectural step correspondence | Correctly order both issue/retirement slots and variable-latency results; distinguish stuttering from missing or duplicated events | follower and per-slot commit checks (§4.1-4.3) |
+| Instruction semantics | Enabled RV32 and CHERIoT operations, compressed aliases, capability bounds, permissions and sealing | RV32IMC, A, B (Zba/Zbb/Zbc/Zbs), Zicsr and CHERIoT; the CSR scope is restricted (§6.1 "CSR scope") |
+| Memory correspondence | Loads/stores, tags, LR/SC, AMO multi-step implementation, revocation and memory errors | load data is free and tied to the spec's read, with no memory model; LR/SC/AMO are in scope; data-bus errors and revocation get bounded checking only (E2E_DERR, E2E_REVOKE) |
+| Control-flow correspondence | Branch/JAL/CJALR, prediction recovery, faults, traps, debug and interrupts within the supported model | in scope, except debug; instruction-bus errors under E2E_IERR |
+| Precise side effects | Killed instructions must not update architectural state; exceptions must identify the correct instruction | memory directly; register/CSR writes from trap-shadow entries only indirectly (§6.1 "Shadow writes") |
+| Progress | State environmental fairness assumptions and distinguish safety proofs from liveness/progress proofs | stage 3, bounded-response form under Env_IrqHeld and bounded bus delays (§5.3) |
+| Configuration coverage | Record exactly which parameter sets, ISA features and modes each proof covers | KuduCfg1, KuduCfg2 and the CHERIoTEn = 0 build are closed; KuduCfg3 is in progress; KuduCfg1x, the in-core dcache, the DesignWare multiplier and pmode 0 on a CHERIoTEn = 1 core are not covered (§6.1) |
 
-The formal harness must constrain only legitimate environmental behavior.
-Audit reset assumptions, memory abstractions, black boxes, cut points and
-unreachable-state claims. Check assertion activation and cover witnesses to
-avoid vacuous proofs. A bounded result, timeout or unproven partition is not
-an unbounded equivalence proof. The FPV flows above are complementary
-assertion evidence, not Sail-to-Kudu trace equivalence.
+The audit rules of the original plan still apply. The harness must constrain
+only legitimate environmental behaviour. Reset assumptions, memory
+abstractions, black boxes, cut points and unreachable-state claims must be
+audited. Covers must show that properties are not vacuous. A bounded result,
+a timeout or an unproven partition is not an unbounded proof. The fv1 flows
+above give complementary assertion evidence; they are not Sail-to-Kudu trace
+equivalence.
 
 [ibex-formal]: https://github.com/microsoft/cheriot-ibex/blob/main/dv/formal/README.md

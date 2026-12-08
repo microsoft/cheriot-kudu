@@ -464,7 +464,7 @@ module tb_kudu_top;
     $display("TB> Test timeout = %d", timeout);
     $display("TB> RVFI packet count max = %d", rvfi_max);
 `else
-    $sformat(vhx_path, "./bin/%s.vhx", test_name);
+    $sformat(vhx_path, "%s/%s.vhx", bin_dir, test_name);
     $display("TB> Loading test %s", test_name);
     $display("TB> Test timeout = %d", timeout);
 `endif
