@@ -34,9 +34,9 @@ For information on the cheriot-kudu design, see the [kudu design documentation](
 
 For information on the cheriot-kudu verification effort, see the [kudu DV documentation](https://microsoft.github.io/cheriot-kudu/dv/).
 
-For guidlines on how to integrate cheriot-kudu into your system, see the [kudu integration documentation](https://microsoft.github.io/cheriot-kudu/integration/).
+For guidelines on how to integrate cheriot-kudu into your system, see the [kudu integration documentation](https://microsoft.github.io/cheriot-kudu/integration/).
 
-For information on the simulation environment, see the [kudu testbench documentation](https://microsoft.github.io/sim/).
+For information on the simulation environment, see the [kudu testbench documentation](https://microsoft.github.io/cheriot-kudu/sim/).
 
 For FPGA emulation, see [cheriot-safe](https://github.com/microsoft/cheriot-safe).
 
