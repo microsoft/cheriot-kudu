@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Pinned external inputs of the fv2 flow (README.md §8.1), sourced by
+# Pinned external inputs of the fv2 flow (SPEC.md §7.1), sourced by
 # setup_tools.sh and build_spec.sh.
 
 # Sail compiler: upstream + patches/sail/sail-upstream.diff

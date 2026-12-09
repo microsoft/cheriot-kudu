@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Multiplier lemma, part 2 (README.md 4.4): the 5-stage pipelined Wallace
+# Multiplier lemma, part 2 (METHOD.md §3.2): the 5-stage pipelined Wallace
 # multiplier (plStageNum=5) returns, one cycle after an enabled input, the
 # product of the combinational instance (plStageNum=0), and holds it while
 # en_i is low. Started by run_mult.sh mulpipe, which extracts wallace.sv

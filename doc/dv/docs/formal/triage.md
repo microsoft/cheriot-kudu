@@ -8,9 +8,9 @@ tracks every counterexample from the fv2 end-to-end runs and the clean fcov
 
 | Status | Meaning |
 |---|---|
-| divergence | A real Kudu/Sail difference, accepted by decision; the comparison is relaxed (fv2 README §1.1) |
-| spec bug, fix pending | Kudu is correct and the Sail model is wrong; not yet fixed (§1.2) |
-| fixed (spec deviation) | Kudu is correct and the spec was changed to match (§1.1) |
+| divergence | A real Kudu/Sail difference, accepted by decision; the comparison is relaxed (fv2/SPEC.md §4) |
+| spec bug, fix pending | Kudu is correct and the Sail model is wrong; not yet fixed (fv2/SPEC.md §5) |
+| fixed (spec deviation) | Kudu is correct and the spec was changed to match (fv2/SPEC.md §4) |
 | fixed | A harness or spec bug, fixed |
 | fixed, unverified | Fixed but not yet re-run |
 

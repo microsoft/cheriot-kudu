@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
-// Instruction-fetch consistency (README section 4.4, "Instruction fetch").
+// Instruction-fetch consistency (METHOD.md section 2).
 //
 // Sail decodes the bits Kudu issues (insn_bits_of(ir_dec), abs.sv), so the
 // rest of the harness would accept a front end that issues the wrong bits for

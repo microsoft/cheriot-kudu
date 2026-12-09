@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Environment of the fv2 flow (README.md §8.1). Source it (bash) with
+# Environment of the fv2 flow (SPEC.md §7.5). Source it (bash) with
 # E2E_TOOLS set to the directory that holds the toolchain, the spec sources
 # and builds, and the run directories:
 #   $E2E_TOOLS/bin/opam, $E2E_TOOLS/opam      opam and its "sail" switch
@@ -12,7 +12,7 @@
 #   $E2E_TOOLS/upstream_spec/out{,_ierr,_derr} generated spec (build_spec.sh)
 #   $E2E_TOOLS/kudu_e2e                       JasperGold run directories
 # spec_build/setup_tools.sh populates it.
-: "${E2E_TOOLS:?set E2E_TOOLS to the fv2 tools directory (README.md 8.1)}"
+: "${E2E_TOOLS:?set E2E_TOOLS to the fv2 tools directory (fv2/SPEC.md §7)}"
 E2E_TOOLS="$(cd "$E2E_TOOLS" && pwd)"
 # T is the name the flow templates and older notes use.
 export E2E_TOOLS T="$E2E_TOOLS"

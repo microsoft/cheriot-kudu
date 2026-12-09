@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
-// Stage 3: liveness (README.md §5.3). Included by top.sv after the stage-1/2
+// Stage 3: liveness (METHOD.md §6). Included by top.sv after the stage-1/2
 // harness, only with +define+E2E_LIVE, so stages 1 and 2 are unaffected.
 //
 // Stage 2 proves that every step Kudu makes is a spec step; a core that
@@ -20,13 +20,13 @@
 //   Live_Wake       SLEEP with an interrupt pending exits in one cycle
 //   Live_D_*        per-unit / per-state dwell lemmas (each wait resolves
 //                   within a small bound): the decomposition the global
-//                   properties are proven from (README §5.3)
+//                   properties are proven from (METHOD.md §6)
 //
 // With +define+E2E_LIVE_NATIVE the unbounded forms (s_eventually) are added
 // as well, for Jasper's liveness engines and for the deadlock mutants
 // (flow/stage3_live_mut.tcl), whose lasso counterexamples need no bound.
 //
-// Bounds are first estimates (README §5.3 table); refine them from the
+// Bounds are first estimates (METHOD.md §6.3 table); refine them from the
 // Cov_Live_* witnesses and the BMC runs, never by weakening the waits.
 
 // Global bounds follow from the ranking lemmas (R_StepRk etc. below):

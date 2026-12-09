@@ -107,7 +107,7 @@ properties with |=>, $past or $stable:
 - several Inv_E_* properties.
 
 If an attempt started at cycle 1 is assumed to cover cycle 2, the target
-partly assumes itself. The 16-mutant campaign (§5.2), several of them caught
+partly assumes itself. The 16-mutant campaign (METHOD.md §5; results in RESULTS.md §15), several of them caught
 at L0, gives partial confidence, but no mutant targeted a |=> property.
 
 Fix: plant one mutant that drops instr_req_o before the grant and confirm that

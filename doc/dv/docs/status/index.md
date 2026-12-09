@@ -41,7 +41,7 @@ group 99.23. See [Coverage](../coverage/index.md).
 | Flow | Status |
 |---|---|
 | fv1 fcov SVAs | All proven on KuduCfg1, both pmodes, except the waived INT-3 CEX |
-| fv2 stages 1–3 | Closed for KuduCfg1 in CHERIoT mode under the §4.4 assumptions; RV32 build closed 2026-12-04 |
+| fv2 stages 1–3 | Closed for KuduCfg1 in CHERIoT mode under the fv2/METHOD.md §1 assumptions; RV32 build closed 2026-12-04 |
 | fv2 in progress | Round c3: stage 3 with instruction-bus errors (E2E_IERR), and stages 2 and 3 of the default build on the current harness |
 
 ## Bugs

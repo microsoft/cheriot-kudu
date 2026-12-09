@@ -17,7 +17,7 @@ if {[info exists ::env(E2E_TOOLS)]} {
 } elseif {[info exists ::env(T)]} {
   set tools $::env(T)
 } else {
-  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, README.md 8.1)"
+  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, fv2/SPEC.md §7)"
 }
 
 set fv2Root @FV2@
@@ -30,13 +30,13 @@ clear -all
 # SYNTHESIS drops the tracer and simulation-only code; KUDU_FORMAL_RTL selects
 # the Jasper-friendly regfile read mux (as in fv/kudu.jp.f).
 set rtlDefs {+define+SYNTHESIS +define+CHERIoT +define+KUDU_FORMAL_RTL}
-# Instruction-bus errors (README 4.4): E2E_IERR=1 uses the spec built with
+# Instruction-bus errors (VARIANTS.md §4): E2E_IERR=1 uses the spec built with
 # fetch_bus_err (upstream_spec/out_ierr) and removes Env_NoInstrErr.
 if {[info exists ::env(E2E_IERR)] && $::env(E2E_IERR)} {
   set specBld $tools/upstream_spec/out_ierr
   lappend rtlDefs +define+E2E_IERR
 }
-# Data-bus errors (README 4.4): E2E_DERR=1 uses the spec built with
+# Data-bus errors (VARIANTS.md §5): E2E_DERR=1 uses the spec built with
 # data_rd_err/data_wr_err as well (upstream_spec/out_derr, a superset of
 # out_ierr, so it implies E2E_IERR) and removes Env_NoDataErr.
 if {[info exists ::env(E2E_DERR)] && $::env(E2E_DERR)} {
@@ -44,25 +44,32 @@ if {[info exists ::env(E2E_DERR)] && $::env(E2E_DERR)} {
   if {[lsearch $rtlDefs +define+E2E_IERR] < 0} {lappend rtlDefs +define+E2E_IERR}
   lappend rtlDefs +define+E2E_DERR
 }
-# Load-time revocation (README 4.4): E2E_REVOKE=1 models one symbolic revoked
+# Load-time revocation (VARIANTS.md §6): E2E_REVOKE=1 models one symbolic revoked
 # heap granule on both sides (any spec build) instead of Env_NoRevoke.
 if {[info exists ::env(E2E_REVOKE)] && $::env(E2E_REVOKE)} {
   lappend rtlDefs +define+E2E_REVOKE
 }
-# RV32 (README 4.4): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
+# RV32 (VARIANTS.md §7): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
 # plain RV32 spec (spec_build VARIANT=rv32): no CHERIoT define (RegW=32), the
 # rv32 type shim instead of ext_bounds.sv. Exclusive with IERR/DERR/REVOKE.
+# E2E_PMODE0=1 proves the CHERIoT build (CHERIoTEn=1, CHERIoT define kept)
+# with cheri_pmode_i=0 against the same spec; it implies the E2E_RV32 harness.
 set extSv $fv2Root/spec/ext_bounds.sv
-if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
+set pm0 [expr {[info exists ::env(E2E_PMODE0)] && $::env(E2E_PMODE0)}]
+if {$pm0 || ([info exists ::env(E2E_RV32)] && $::env(E2E_RV32))} {
   foreach v {E2E_IERR E2E_DERR E2E_REVOKE} {
-    if {[info exists ::env($v)] && $::env($v)} {error "E2E_RV32 cannot be combined with $v"}
+    if {[info exists ::env($v)] && $::env($v)} {error "E2E_RV32/E2E_PMODE0 cannot be combined with $v"}
   }
   set specBld $tools/upstream_spec/out_rv32
-  set rtlDefs [lsearch -all -inline -not -exact $rtlDefs +define+CHERIoT]
+  if {$pm0} {
+    lappend rtlDefs +define+E2E_PMODE0
+  } else {
+    set rtlDefs [lsearch -all -inline -not -exact $rtlDefs +define+CHERIoT]
+  }
   lappend rtlDefs +define+E2E_RV32
   set extSv $fv2Root/spec/rv32_types.sv
 }
-# Pipeline configuration (README 4.4): E2E_CFG2=1 builds kudu_top with KuduCfg2
+# Pipeline configuration (VARIANTS.md §9, §10): E2E_CFG2=1 builds kudu_top with KuduCfg2
 # (4-stage front end: IR stage bypassed, compressed decode in IF, BTB) instead
 # of KuduCfg1; check/top.sv selects it, inv.sv/fetch.sv switch the group G model.
 if {[info exists ::env(E2E_CFG2)] && $::env(E2E_CFG2)} {
@@ -74,7 +81,7 @@ if {[info exists ::env(E2E_CFG3)] && $::env(E2E_CFG3)} {
   if {[info exists ::env(E2E_CFG2)] && $::env(E2E_CFG2)} {error "E2E_CFG2 cannot be combined with E2E_CFG3"}
   lappend rtlDefs +define+E2E_CFG3
 }
-# Bus timing bounds (README 4.4): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
+# Bus timing bounds (VARIANTS.md §3): E2E_IGNT_MAX, E2E_DGNT_MAX, E2E_IRSP_MAX and
 # E2E_DRSP_MAX override the defaults in check/top.sv.
 foreach v {E2E_IGNT_MAX E2E_DGNT_MAX E2E_IRSP_MAX E2E_DRSP_MAX} {
   if {[info exists ::env($v)] && $::env($v) ne ""} {lappend rtlDefs +define+$v=$::env($v)}

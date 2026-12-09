@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Stage 3b induction step for the lemmas that full-engine induction from
-# reset does not close (README.md §5.3): Live_R_IssTr with its helpers
+# reset does not close (METHOD.md §6.6): Live_R_IssTr with its helpers
 # Live_R_TrsvTs and Live_R_TrsvSp (check/live.sv). As stage2_step.tcl: free
 # initial state, every assertion (stage-1/2 checks, Inv_*/Mem_*, Live_*)
 # assumed for 2 cycles, each target checked at cycle 3. A target is closed

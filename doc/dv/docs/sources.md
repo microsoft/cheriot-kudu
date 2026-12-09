@@ -35,7 +35,12 @@ Paths are relative to the repository root.
 | Document | Summary |
 |---|---|
 | [fv1/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv1/README.md) | JasperGold property flows: design assertions, fcov SVAs, FIFO blocks; results and limits |
-| [fv2/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/README.md) | End-to-end Sail-to-Kudu proof: toolchain, harness, stages, soundness, running |
+| [fv2/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/README.md) | End-to-end Sail-to-Kudu proof: goal, harness, assumptions, stages, soundness and limitations (entry point) |
+| [fv2/METHOD.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/METHOD.md) | fv2 method details: environment assumptions, fetch model, arithmetic lemmas, stage 2, mutation testing and stage 3 methods |
+| [fv2/SPEC.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/SPEC.md) | fv2 toolchain and Sail spec: deviations, known issues, change log, building |
+| [fv2/VARIANTS.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/VARIANTS.md) | fv2 build variants (bus timing, bus errors, revocation, RV32, pmode 0, KuduCfg2/3) |
+| [fv2/RESULTS.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/RESULTS.md) | Dated fv2 results per configuration and stage, mutation tables |
+| [fv2/RUNNING.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/RUNNING.md) | Running the fv2 flow: run directories, templates, job sizes |
 | [fv2/CEX_TRIAGE.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/CEX_TRIAGE.md) | Status of every formal counterexample |
 | [fv2/fv_review_1.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/fv_review_1.md), [fv2/fv_review_2.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/fv_review_2.md) | Gap reviews of the fv2 harness |
 | [fv2/dcache/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/dcache/README.md) | Data-cache block proofs |

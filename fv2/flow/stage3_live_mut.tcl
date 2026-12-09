@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Stage 3c (README.md §5.3): deadlock mutants. Each mutant cuts one
+# Stage 3c (METHOD.md §6.6): deadlock mutants. Each mutant cuts one
 # handshake with a stopat and an assumption, which makes Kudu hang; the
 # liveness properties listed for it must then fail (cex), showing that they
 # are not vacuous and that the bounds are reachable. Built with
@@ -38,7 +38,7 @@ set mutants {
 }
 # E2E_RV32 (CHERIoTEn=0): no gen_trvk, trvk_outstanding is tied to 0; the
 # mutant holds it high in WAIT_TRVK only.
-if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32)} {
+if {[info exists ::env(E2E_RV32)] && $::env(E2E_RV32) && !([info exists ::env(E2E_PMODE0)] && $::env(E2E_PMODE0))} {
   lset mutants 2 {dut.trvk_outstanding == dut.issuer_i.ctrl_fsm_cs[4]}
 }
 
@@ -62,6 +62,10 @@ foreach {name sig asm want} $mutants {
     # CmplxNoDone needs about 8800 s (D_WCmplx cex at depth 41, 11-28 and 12-05)
     set_prove_time_limit 240m
     set_engine_mode {B Ht AM N}
+    # one cex kills the mutant, so stop there: the other properties (Progress,
+    # StepK, EvProgress) never resolve under a mutant and otherwise keep all
+    # engines unrolling to the time limit (about 4x the run time and 340-400 GB)
+    set_prove_stop_on_cex_limit 1
     set t0 [exec date +%s]
     prove -property $props
     set dt [expr {[exec date +%s]-$t0}]

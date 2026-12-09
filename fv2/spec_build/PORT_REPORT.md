@@ -1,6 +1,6 @@
 <!-- Historical record of the FV port (copied from the original
      $E2E_TOOLS/upstream_spec/REPORT.md). Paths and build steps here predate
-     spec_build/setup_tools.sh and build_spec.sh; README.md §8.1 is current. -->
+     spec_build/setup_tools.sh and build_spec.sh; SPEC.md §7 is current. -->
 
 # Provable SV spec of the upstream CHERIoT Sail model (kudu-fv)
 

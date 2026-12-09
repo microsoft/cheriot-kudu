@@ -17,7 +17,7 @@ if {[info exists ::env(E2E_TOOLS)]} {
 } elseif {[info exists ::env(T)]} {
   set tools $::env(T)
 } else {
-  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, README.md 8.1)"
+  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, fv2/SPEC.md §7)"
 }
 set fv2Root @FV2@
 set D       @RUNDIR@
@@ -28,7 +28,7 @@ set specBld $tools/upstream_spec/out
 set sailLib $tools/src/sail/lib/sv
 set rtlDefs {+define+SYNTHESIS +define+CHERIoT +define+KUDU_FORMAL_RTL}
 if {![info exists mode]} { set mode normal }
-# E2E_IERR=1 (README 4.4, e.g. the k013 rerun) switches to the spec with
+# E2E_IERR=1 (VARIANTS.md §4, e.g. the k013 rerun) switches to the spec with
 # fetch bus errors. The derr templates force the out_derr spec plus
 # E2E_IERR/E2E_DERR, the rvk templates force E2E_REVOKE.
 set ierr [expr {[info exists ::env(E2E_IERR)] && $::env(E2E_IERR)}]
@@ -92,7 +92,7 @@ proc rec {out p dt} {
     } e]} { puts $out "VCDERR $p $e"; flush $out }
   }
 }
-# Step set-up of README 5.1: free initial state, no reset.
+# Step set-up of METHOD.md 4.7: free initial state, no reset.
 proc step_setup {} {
   global D
   reset -init_state $D/empty.init

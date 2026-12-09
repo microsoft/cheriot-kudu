@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Stage 3a (README.md §5.3): from-reset BMC of the liveness properties
+# Stage 3a (METHOD.md §6.6): from-reset BMC of the liveness properties
 # (check/live.sv) and their covers. Finds early hangs (a dwell counter that
 # reaches its bound within the trace length) and gives the Cov_Live_*
 # reachability witnesses used to set the bounds. The stage-1/2 asserts are

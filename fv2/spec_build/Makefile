@@ -23,7 +23,7 @@ COMPRESSED_INSTRS=C_J C_JALR C_LW C_ADDIW C_LI C_ANDI C_BEQZ C_LD C_ILLEGAL C_AN
 					C_SWSP C_SRLI C_LDSP C_SD C_SRAI C_LUI C_OR C_SUBW C_CIncAddr4CSPN C_JR C_CJALR C_ADDI \
 					C_ADDW C_BNEZ C_ADDI16SP C_NOP C_CJAL C_SLLI C_CLCSP
 
-# VARIANT selects the spec build (README 4.4):
+# VARIANT selects the spec build (VARIANTS.md §1):
 #   base - default spec (E2E_IERR/E2E_DERR off)
 #   ierr - adds instruction-bus access faults: fetch_bus_err input port
 #          (spec/variants/ierr_main.patch applied to spec/main.sail)

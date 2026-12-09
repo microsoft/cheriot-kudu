@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Populate $E2E_TOOLS with everything the fv2 flow needs that is not in this
-# repository (README.md §8.1), at the versions pinned in versions.sh and
+# repository (SPEC.md §7), at the versions pinned in versions.sh and
 # toolchain/. Each step is skipped when its result already exists, so the
 # script can be rerun after a failure. Needs git, curl, patch, make, a C
 # compiler, gmp and zlib headers, and Python >= 3.9 (python3, or set
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 SB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-: "${E2E_TOOLS:?set E2E_TOOLS to the fv2 tools directory (README.md 8.1)}"
+: "${E2E_TOOLS:?set E2E_TOOLS to the fv2 tools directory (fv2/SPEC.md §7)}"
 mkdir -p "$E2E_TOOLS"/{bin,src,upstream_spec,kudu_e2e}
 # shellcheck disable=SC1091
 source "$SB/versions.sh"

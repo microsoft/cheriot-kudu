@@ -4,7 +4,7 @@
 
 # LSF-MINUTES: 300
 # Batches 1 and 2, pass 2 (was steprun.tcl/steprun3.tcl/steprun4.tcl): the
-# stage-2 induction step (README 5.1, L0 form: free state, every assert
+# stage-2 induction step (METHOD.md 4.7, L0 form: free state, every assert
 # assumed for 2 cycles, checked at length 3) on the asserts matching
 # cfg(<tag>,re) in mut.tcl. tag = $E2E_MUT_TAG (default "step"); results in
 # <tag>.txt. cfg(<tag>,stopat), if set, cuts that signal (the s2mull recipe

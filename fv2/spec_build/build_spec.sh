@@ -3,7 +3,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Build the formal SV spec of the CHERIoT Sail model (README.md §8.1) and
+# Build the formal SV spec of the CHERIoT Sail model (SPEC.md §7) and
 # check it against spec_sha256.txt.
 #
 # Usage: build_spec.sh [--check] [base|ierr|derr|rv32 ...]   (default: all four)

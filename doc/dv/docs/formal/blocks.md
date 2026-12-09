@@ -2,7 +2,7 @@
 
 ## Block proofs used by fv2
 
-The fv2 harness assumes some datapath results (§4.4 lemmas) and builds Kudu
+The fv2 harness assumes some datapath results (fv2/METHOD.md §3 lemmas) and builds Kudu
 without the dcache. These are covered by separate block proofs:
 
 | Block | Document | What is proven |
@@ -15,7 +15,7 @@ without the dcache. These are covered by separate block proofs:
 
 [fv2/mut/README.md](https://github.com/microsoft/cheriot-kudu/blob/main/fv2/mut/README.md)
 describes the mutation batches that check the harness catches injected bugs
-(fv2/README.md §5.2):
+(fv2/METHOD.md §5; results in fv2/RESULTS.md §15):
 
 | Batch | Content |
 |---|---|

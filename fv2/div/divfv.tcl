@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Block-level proof of multdiv32's divider (div/divfv.sv, README 4.4).
+# Block-level proof of multdiv32's divider (div/divfv.sv, METHOD.md §3.1).
 # Joint k-induction as in the stage-2 e2e sweeps:
 #   base: BMC from reset (all properties, plus covers);
 #   step: free state, rst_ni high, every assertion assumed for 2 cycles,

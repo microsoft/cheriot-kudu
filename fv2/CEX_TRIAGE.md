@@ -5,9 +5,9 @@ formal runs. Update this file as each CEX is triaged.
 
 Status values:
 
-- **divergence**: a real Kudu/Sail difference, accepted by decision; the harness relaxes the comparison (README §1.1).
-- **spec bug, fix pending**: Kudu is correct and the Sail model is wrong; the model is not yet fixed (README §1.2).
-- **fixed (spec deviation)**: Kudu's behaviour is correct, and the spec was changed to match it (README §1.1).
+- **divergence**: a real Kudu/Sail difference, accepted by decision; the harness relaxes the comparison ([SPEC.md](SPEC.md) §4).
+- **spec bug, fix pending**: Kudu is correct and the Sail model is wrong; the model is not yet fixed ([SPEC.md](SPEC.md) §5).
+- **fixed (spec deviation)**: Kudu's behaviour is correct, and the spec was changed to match it ([SPEC.md](SPEC.md) §4).
 - **fixed**: a harness or spec bug, already fixed.
 - **fixed, unverified**: fixed, but not yet re-run.
 - **waived**: accepted, with a reference.
@@ -44,7 +44,7 @@ alignment fault has been raised first. The mismatch is caught at the trap
 
 | Property | Cycles | Status | Trapping instruction and mismatch |
 |---|---|---|---|
-| Special_Post_Mcause | 8 | fixed (verified 047760210) | clc x31,-1(x15) (0xfff7bf83). Kudu mcause 2; Sail 0x1c (CHERI fault first). README §1.2. |
+| Special_Post_Mcause | 8 | fixed (verified 047760210) | clc x31,-1(x15) (0xfff7bf83). Kudu mcause 2; Sail 0x1c (CHERI fault first). SPEC.md §4.6. |
 | Special_Post_Mie | 8 | fixed (verified 047760210) | csrrs x16,mie,sp (0x30412873). Sail writes mie=0x20, Kudu leaves 0. |
 | Special_Post_Mscratch | 8 | fixed (verified 047760210) | csrrs x16,mscratch,sp (0x34012873). Sail mscratch=0x2, Kudu 0. |
 | Special_Post_Mshwm | 8 | fixed (verified 047760210) | csrrsi x16,mshwm,0x10 (0xbc186873). Sail mshwm=0x10, Kudu 0. |
@@ -62,13 +62,13 @@ alignment fault has been raised first. The mismatch is caught at the trap
 
 | Property | Cycles | Status | Finding |
 |---|---|---|---|
-| CSR_Post_Mie | 9 | fixed (spec deviation) | csrwi mie,2 sets SSIE. Sail legalize_mie (riscv_sys_regs.sail:381) writes SEIE/STIE/SSIE even though CHERIoT has no S-mode. The privileged spec makes them read-only 0 in that case. Kudu implements only MSIE/MTIE/MEIE and the fast-interrupt bits 16-30 (rtl/cs_registers.sv:346-351), so it reads 0. Related latent difference: Sail drops bits 16-30, which Kudu keeps (platform-defined bits; allowed). Fixed in the spec: mie keeps MEIE/MTIE/MSIE and bits 30:16; the S bits read 0 (sail-riscv 9d7bd77, README §1.1). Recheck 047759218: this trace is gone; the property now fails at 12 cycles via cause A (csrrs x20,mie,sp, 0x30412a73). |
+| CSR_Post_Mie | 9 | fixed (spec deviation) | csrwi mie,2 sets SSIE. Sail legalize_mie (riscv_sys_regs.sail:381) writes SEIE/STIE/SSIE even though CHERIoT has no S-mode. The privileged spec makes them read-only 0 in that case. Kudu implements only MSIE/MTIE/MEIE and the fast-interrupt bits 16-30 (rtl/cs_registers.sv:346-351), so it reads 0. Related latent difference: Sail drops bits 16-30, which Kudu keeps (platform-defined bits; allowed). Fixed in the spec: mie keeps MEIE/MTIE/MSIE and bits 30:16; the S bits read 0 (sail-riscv 9d7bd77, SPEC.md §4.3). Recheck 047759218: this trace is gone; the property now fails at 12 cycles via cause A (csrrs x20,mie,sp, 0x30412a73). |
 
 **C. mstatus.MPP WARL legalisation differs (both legal; now a spec deviation).**
 
 | Property | Cycles | Status | Finding |
 |---|---|---|---|
-| CSR_Post_Mstatus | 10 | fixed (spec deviation) | csrrc ra,misa,tp, then csrrw ra,mstatus,ra. misa[12:11] = 0b10 (M set, L clear), so MPP is written with the reserved value 2. Kudu maps an illegal MPP to M (rtl/cs_registers.sv:674), as cheriot-ibex does. Sail maps it to the lowest supported mode, U (riscv_sys_regs.sail:277). MPP is WARL, so both are legal. Fixed in the spec: an unsupported MPP maps to M (sail-riscv 9d7bd77, README §1.1). Recheck 047759218: this trace is gone; now fails at 12 cycles via cause A (csrrsi x16,mstatus,8, 0x30046873). |
+| CSR_Post_Mstatus | 10 | fixed (spec deviation) | csrrc ra,misa,tp, then csrrw ra,mstatus,ra. misa[12:11] = 0b10 (M set, L clear), so MPP is written with the reserved value 2. Kudu maps an illegal MPP to M (rtl/cs_registers.sv:674), as cheriot-ibex does. Sail maps it to the lowest supported mode, U (riscv_sys_regs.sail:277). MPP is WARL, so both are legal. Fixed in the spec: an unsupported MPP maps to M (sail-riscv 9d7bd77, SPEC.md §4.4). Recheck 047759218: this trace is gone; now fails at 12 cycles via cause A (csrrsi x16,mstatus,8, 0x30046873). |
 
 **D. The spec port drops the MSHWM update on stores (harness/spec-port bug).**
 
@@ -90,7 +90,7 @@ Kudu and Sail treat these differently. Note that the PCC CEX "fixed" earlier
 
 Resolution for E: the harness now assumes that loaded tagged capabilities
 are well formed (Mem_RdataCapWF, cap_well_formed: E <= 24 and
-0 <= base <= top <= 2^32; README §4.4).
+0 <= base <= top <= 2^32; METHOD.md §1.9).
 
 Fix checks: jobs 047759218 (E2E/dbg_fx1_20261117_163217: Mie, Mstatus, Mshwm)
 and 047759222 (E2E/dbg_fx2_20261117_163217: Mscratchc, Mtdc, Pcc).
@@ -99,14 +99,14 @@ and 047759222 (E2E/dbg_fx2_20261117_163217: Mscratchc, Mtdc, Pcc).
 
 | Property | Cycles | Status | Finding |
 |---|---|---|---|
-| Special_TrapSysctl | 12 | fixed (verified 047761391) | mret drops to U-mode with mstatus.TW=0, then wfi at pc 0. Kudu executes wfi, as Ibex does. Sail (riscv_insts_base.sail:570) traps wfi in U-mode unconditionally, but the privileged spec only requires that when S-mode is implemented. README §1.2. |
+| Special_TrapSysctl | 12 | fixed (verified 047761391) | mret drops to U-mode with mstatus.TW=0, then wfi at pc 0. Kudu executes wfi, as Ibex does. Sail (riscv_insts_base.sail:570) traps wfi in U-mode unconditionally, but the privileged spec only requires that when S-mode is implemented. SPEC.md §4.8, formerly listed in §5. |
 | Special_Post_Priv | 13 | fixed (verified 047761391) | Same as Special_TrapSysctl: mret to U-mode, then wfi at pc 0. Sail traps (priv U->M); Kudu executes wfi and sleeps in U. E2E/cexsum_20261117/kudu_e2e_top.Special_Post_Priv_v2.txt. |
 
 **G. Kudu's PCC holds decoded bounds only; loses raw B/T when E > 24 (divergence, accepted).**
 
 | Property | Cycles | Status | Finding |
 |---|---|---|---|
-| Special_State_Pcc | 15 | divergence | auipcc ca4, then csethigh ca5,ca4,a4 (0x2ce707db) builds an untagged cap with E=25, B=0x80, T=0x40, otype 4, addr 0x5f0c8080. Software can reach this: CSetHigh writes any metadata bits into an untagged cap. cspecialw mtcc,ca5, then sb x24,1(a0) (0x018500a3) traps illegal (RV32E) to MTCC, so the untagged cap becomes PCC and the next fetch takes IFERR. Kudu keeps PCC as base32/top33 (pcc_cap_t): B<<25 overflows, so base32=0 and rebuilding gives B=0, while Sail keeps raw B=0x80. The same pcc2fullcap path makes MEPCC on this trap, so cspecialr mepcc would show different raw bits (untagged only). E2E/cexsum_20261117/kudu_e2e_top.Special_State_Pcc_v2.txt. Decision: accepted as a Kudu divergence. The Pcc checks now compare only the tag of an untagged PCC (pcc_eq_noaddr), and the Mepc checks compare only the address of an untagged MEPCC with E>24 (xepc_eq); see README §1.1. Recheck 047759432 (900 s per property): no CEX; bounds reached Special_State_Pcc 15, Special_Post_Pcc 13, CSR_Post_Mepc 12, Special_State_Mepc 13. |
+| Special_State_Pcc | 15 | divergence | auipcc ca4, then csethigh ca5,ca4,a4 (0x2ce707db) builds an untagged cap with E=25, B=0x80, T=0x40, otype 4, addr 0x5f0c8080. Software can reach this: CSetHigh writes any metadata bits into an untagged cap. cspecialw mtcc,ca5, then sb x24,1(a0) (0x018500a3) traps illegal (RV32E) to MTCC, so the untagged cap becomes PCC and the next fetch takes IFERR. Kudu keeps PCC as base32/top33 (pcc_cap_t): B<<25 overflows, so base32=0 and rebuilding gives B=0, while Sail keeps raw B=0x80. The same pcc2fullcap path makes MEPCC on this trap, so cspecialr mepcc would show different raw bits (untagged only). E2E/cexsum_20261117/kudu_e2e_top.Special_State_Pcc_v2.txt. Decision: accepted as a Kudu divergence. The Pcc checks now compare only the tag of an untagged PCC (pcc_eq_noaddr), and the Mepc checks compare only the address of an untagged MEPCC with E>24 (xepc_eq); see SPEC.md §4.13. Recheck 047759432 (900 s per property): no CEX; bounds reached Special_State_Pcc 15, Special_Post_Pcc 13, CSR_Post_Mepc 12, Special_State_Mepc 13. |
 
 Options for G: (1) accept it as a documented Kudu divergence limited to untagged caps with E > 24, and compare only the tag and address of an untagged PCC (it always faults on the next fetch); (2) report it as a Kudu RTL issue (pcc_cap_t cannot represent an untagged E > 24 cap); (3) constrain it in the harness (assume CSetHigh never produces E > 24).
 
@@ -142,7 +142,7 @@ Spec_NoIntErr0 (9), Special_TrapIrq (16).
 ### 1.4 Rerun 047760210 with the hint fix (E2E/jg_20261118_033518, cheriot-sail 3e3a02c)
 
 Result: 4 CEX, 88 undetermined (3 h). Special_TrapIrq, Spec_NoIntErr0 and Exc_HandlerPC share one
-16-cycle trace (cause H below); Special_TrapSysctl (12) is cause F (U-mode wfi, README §1.2).
+16-cycle trace (cause H below); Special_TrapSysctl (12) is cause F (U-mode wfi, SPEC.md §4.8).
 Every other CEX of 047757291 and 047759965 is gone, which verifies causes A-E and the hint fix
 (rows marked "verified 047760210"). Special_Post_Priv (cause F) was not found within 3 h. The
 res.txt length column is JG's min_length (proven CEX-free bound), not the trace length.
@@ -152,14 +152,14 @@ Next: rerun 047760531 (E2E/jg_20261118_045115) with the cause H fix.
 
 | Property | Cycles | Status | Finding |
 |---|---|---|---|
-| Special_TrapIrq | 16 | fixed (verified 047760531) | csrrsi t1,mie,8 (mie.MSIE=1), then mret to U-mode with MPIE=0, so mstatus.MIE=0 in U. irq_software_i rises (mip.MSIP=1) and Kudu takes the interrupt in U-mode (special_case IRQ, csr_save_cause). That is correct: the privileged spec (§3.1.6.1) says interrupts for a higher privilege level are always globally enabled regardless of its xIE bit, and Ibex behaves the same. Sail's dispatchInterrupt (sail-riscv model/riscv_sys_control.sail:267) uses the M-only branch for any system without S and N, so for CHERIoT (U=1, S=0, N=0) it returns no interrupt whenever mstatus.MIE=0, even in U. Upstream also runs assert(priv == Machine) there, so upstream Sail would abort on any U-mode step; in the SV build sail_assert is a no-op. Our port b0589c3 only dropped the unreachable getPendingSet branch; behaviour is the same as upstream. Debug: E2E/dbg_irq_20261118_043213 (job 047760283). Fix (user-approved): enable M interrupts when priv != Machine or mstatus.MIE=1, and drop the assert (sail-riscv 67633f5, cheriot-sail 1663dfc; README §1.1). To be verified by the next e2e rerun. |
+| Special_TrapIrq | 16 | fixed (verified 047760531) | csrrsi t1,mie,8 (mie.MSIE=1), then mret to U-mode with MPIE=0, so mstatus.MIE=0 in U. irq_software_i rises (mip.MSIP=1) and Kudu takes the interrupt in U-mode (special_case IRQ, csr_save_cause). That is correct: the privileged spec (§3.1.6.1) says interrupts for a higher privilege level are always globally enabled regardless of its xIE bit, and Ibex behaves the same. Sail's dispatchInterrupt (sail-riscv model/riscv_sys_control.sail:267) uses the M-only branch for any system without S and N, so for CHERIoT (U=1, S=0, N=0) it returns no interrupt whenever mstatus.MIE=0, even in U. Upstream also runs assert(priv == Machine) there, so upstream Sail would abort on any U-mode step; in the SV build sail_assert is a no-op. Our port b0589c3 only dropped the unreachable getPendingSet branch; behaviour is the same as upstream. Debug: E2E/dbg_irq_20261118_043213 (job 047760283). Fix (user-approved): enable M interrupts when priv != Machine or mstatus.MIE=1, and drop the assert (sail-riscv 67633f5, cheriot-sail 1663dfc; SPEC.md §4.7). To be verified by the next e2e rerun. |
 | Spec_NoIntErr0 | 16 | fixed (verified 047760531) | Same trace. In MAIN_IRQ mode Sail's dispatchInterrupt returns None, so main returns MAINRES_NOIRQ, which spec_api.sv counts as int_err. |
 | Exc_HandlerPC | 16 | fixed (verified 047760531) | Same trace. Sail does not trap, so its post-PC is the interrupted PC, while Kudu's special_pc_q is the mtvec handler. |
 
 ### 1.5 Rerun 047760531 with the cause H fix (E2E/jg_20261118_045115, sail-riscv 67633f5, cheriot-sail 1663dfc)
 
 Result: 4 CEX, 88 undetermined (3 h). Cause H is gone (Special_TrapIrq, Spec_NoIntErr0,
-Exc_HandlerPC). All four remaining CEXs are cause F (U-mode wfi, README §1.2), which is
+Exc_HandlerPC). All four remaining CEXs are cause F (U-mode wfi, SPEC.md §4.8), which is
 documented but not fixed in Sail:
 
 | Property | Cycles | Status | Finding |
@@ -177,7 +177,7 @@ issuer.sv ir0_mode_err (sail-riscv 74efd9f, cheriot-sail ba93b28). Recheck: reru
 
 ### 1.6 Stage 1 closure runs (sail-riscv 74efd9f, cheriot-sail ba93b28, 2026-11-18)
 
-All five jobs use the same spec build and the permanent restrictions of README §4.4. E2E is
+All five jobs use the same spec build and the permanent restrictions of METHOD.md §1. E2E is
 $T/kudu_e2e.
 
 | Job | Directory | Engines, depth, time | Result |
@@ -212,7 +212,7 @@ fixed or documented. Deeper guarantees are left to the stage 2 induction.
 |---|---|---|---|
 | Spec_NoIntErr0/1 (MAINRES_IFERR_1, spec_mtcc_unrecoverable) | 047755997 | fixed | regcap2sail passed cE=0, so Sail decoded the root PCC/MTCC with T[8]=0. Fix: set s.T = c.top9 in fv2/spec/cheri.sv. Debug: E2E/dbg_ierr_20261116_183702. Confirmed gone in 047756793. |
 | Mem_IsCap (and the Mem_* family) | 047756793 | fixed | c.lwsp was flagged as a capability load because upstream checked_mem_read calls __ReadRAM_Meta on every load. Fix: mem_read_cap_o requires width 8 (fv2/spec/spec_api.sv). Debug: E2E/dbg_cex_20261116_224543. Confirmed gone in 047757291. |
-| Special_TrapExec | 047756793 | fixed (spec deviation) | sfence.vma: Kudu traps it as illegal, upstream Sail treats it as a NOP in M-mode. Removed from the spec (sail-riscv 4520628, cheriot-sail 84ab893); README §1.1. Confirmed gone in 047757291. |
+| Special_TrapExec | 047756793 | fixed (spec deviation) | sfence.vma: Kudu traps it as illegal, upstream Sail treats it as a NOP in M-mode. Removed from the spec (sail-riscv 4520628, cheriot-sail 84ab893); SPEC.md §4.1. Confirmed gone in 047757291. |
 
 ## 3. Clean fcov runs (CLEAN/p0, CLEAN/p1; jobs 047755452 / 047755456)
 
@@ -363,7 +363,7 @@ s2ind643: Inv_H_AluData0 timed out again at 40m.
 |---|---|---|---|
 | CurPre, HeadPre, Chk1Pre, Eq_mepc, Cur_mepc, MepcCanon, LsqReq/CurReq/LsqAddr/CurAddr, LsCurEnt, LsqEnt, LsuRdq, Mem_Addr | pass (step; LsqAddr[3], LsqReq[3] proven) | - | - |
 | LsuOff | cex | non-split request in WAIT_GNT (or WAIT_GNT_MIS) before its grant: rdata_offset_q loads only on the grant | antecedent excludes WAIT_GNT_MIS and WAIT_GNT with !handle_misaligned_q |
-| LsWbData, Cmt_Wr[1] | cex | real divergence G: CSpecialRW read of an untagged E>24 MEPCC returns Kudu's decoded bounds (insn 0x03f4035b, 0x03f6045b) | user decision: harness assumption Env_NoDivGRd0/1 (spec_instance.sv); f_csr_rd_ok MEPCC case adds !f_divg(pre.mepc); README §4 |
+| LsWbData, Cmt_Wr[1] | cex | real divergence G: CSpecialRW read of an untagged E>24 MEPCC returns Kudu's decoded bounds (insn 0x03f4035b, 0x03f6045b) | user decision: harness assumption Env_NoDivGRd0/1 (spec_instance.sv); f_csr_rd_ok MEPCC case adds !f_divg(pre.mepc); METHOD.md §1.10 |
 | Cmt_Wr[0] | cex | unreachable: split word load in WAIT_GNT with handle_misaligned_q = 0 (only first word fetched) | new Inv_H_LsuMis (FSM phase vs handle_misaligned_q and split) |
 
 ### 4.8 Round-5 full check (s2fin5*_20261122_175524) triage, fixes for s2ind69
@@ -437,16 +437,16 @@ Timeout reruns at 40 min per property, engines Hp/N/AM:
   (cheriot-ibex issue #11) cleared on the PCC before the trap copied it into MEPCC. Kudu's
   bounds equal those of unmodified Sail, so this is a spec artefact.
   Fix: f_mepc_lossy (spec_instance.sv) extends Env_NoDivGRd0/1 and the inv.sv f_nodivg_ok /
-  f_csr_rd_ok MEPCC cases to that E = 24 case (README §4.4).
+  f_csr_rd_ok MEPCC cases to that E = 24 case (METHOD.md §1.10).
   s2ind73: the lossy-read invariants (Inv_F_*NoDivG, Inv_H_LsWbData/LsCurEnt/LsqEnt) step-pass;
   g_cmt[0].Cmt_Wr now times out at 40 min instead of failing.
 - **Divide lemma** (s2ind74): Env_DivLemma plus Inv_H_DivFol/Busy/Wait/Done; the divide exclusions
-  were removed from Inv_H_MulData/MulEx2Data (README §4.4).
+  were removed from Inv_H_MulData/MulEx2Data (METHOD.md §3.1).
 
 
 ### 4.12 Round 7 and the multiply lemma (2026-11-24)
 
-- Round 7 (step-ordered, README §5.1) found 0 cex in 825 properties. L0 properties that timed out
+- Round 7 (step-ordered, METHOD.md §4.7) found 0 cex in 825 properties. L0 properties that timed out
   at 15 min were rerun at 40 min (retries A-D): RegWF[2..15], Mem_GoReq/GoTrap, LsqTrap/LsqCause,
   CurTrap and MulIss_C[5..6] pass.
 - **MulIss_C[1-4]** (MUL/MULH/MULHSU/MULHU) still timed out at 40 min in every variant
@@ -457,7 +457,7 @@ Timeout reruns at 40 min per property, engines Hp/N/AM:
 
   Cause: the RTL multiplies md_op_a/b, while Sail multiplies X(rs1)/X(rs2) read through its
   register-file mux. The solver must equate two different multipliers. Fix: Env_MulLemma
-  (README §4.4), whose parts K and S are proven at block level (mullec2, mulpipe, mulnarrow).
+  (METHOD.md §3.2), whose parts K and S are proven at block level (mullec2, mulpipe, mulnarrow).
   s2mull: all four step-pass in 63-80 s. s2bmc33 (base case, real multiplier): no cex to
   depth 8-11, and the lemma-fire and MULHSU/MULHU retire covers are reached at depth 7.
 - Special_Post/State_Mshwm(b) and CSR_Post_Mshwm(b) step-pass in round 7 (group M). The
@@ -467,7 +467,7 @@ Timeout reruns at 40 min per property, engines Hp/N/AM:
 ## 5. Stage 3 liveness counterexamples (2026-11-27/28)
 
 None of them is an RTL bug: each one shows a lemma that was wrong or too tight. Each
-lemma was fixed without weakening its WAIT or DONE condition (README §5.3).
+lemma was fixed without weakening its WAIT or DONE condition (METHOD.md §6).
 
 - **Live_D_TrvkO** (3a BMC, cex @16): trvk_outstanding = |clc_valid_q is an unconditional
   3-stage shift and stays high through back-to-back CLCs. Fix: DONE is clc_valid_q[2]
@@ -503,7 +503,7 @@ otherwise, each cex is an induction-step cex of length 3 from an unreachable
 free initial state, and the fix is a new or stronger invariant in
 check/inv.sv. The fixes only add invariants or relax a check to its intended
 meaning, so properties that passed earlier still pass. Each round was
-re-closed after the fixes (README §4.4, §5.1). Detailed
+re-closed after the fixes (METHOD.md §1, §4; VARIANTS.md). Detailed
 notes, with the run directories, are in E2E/STATE.md.
 
 Status of every entry: **fixed**.
@@ -585,10 +585,25 @@ consumer masks the pin.
 |---|---|---|
 | (elaboration) | fetch.sv indexed rdata_outstanding_q[2] with PrefetchDepth = 2 | FNR parameter; bypass forms of fch_in1/fch_pin; FInD/FInA gated |
 | PC_Cont0 | free 2-entry stage_fifo with full_stat_q = 1 and wr_ptr != rd_ptr | Inv_G_S0Full (E2E_CFG2) |
-| Spec_NoIntErr0, Special_Post_Mtval | IR entries with fetch_err in the default build (fch_ent_ok constrains only the symbolic word) | CFG2 IR invariants Inv_A_IrErrs/IrComp/IrCdec (reference compressed decoder) and the other E2E_CFG2 front-end invariants (README §4.4) |
+| Spec_NoIntErr0, Special_Post_Mtval | IR entries with fetch_err in the default build (fch_ent_ok constrains only the symbolic word) | CFG2 IR invariants Inv_A_IrErrs/IrComp/IrCdec (reference compressed decoder) and the other E2E_CFG2 front-end invariants (VARIANTS.md §9) |
 
 ### 6.8 KuduCfg3, E2E_CFG3 (2026-12-07..)
 
-No cex so far: stage 1 for both builds and stage 2 for the default build. A
-cover that is undetermined at the template depth is a depth limit, not a
-cex (README §8.3).
+No cex so far: stages 1 and 2 for the default and E2E_IERR builds, and the
+stage-3 runs made before the pause (2026-12-08). A cover that is
+undetermined at the template depth is a depth limit, not a cex
+(RUNNING.md §3, §4.5).
+
+### 6.9 cheri_pmode_i = 0, E2E_PMODE0 (2026-12-08)
+
+KuduCfg1 (runs pmode0_20261208). All fixes are gated by E2E_PMODE0 or KPmode.
+
+| Property | Cause | Fix |
+|---|---|---|
+| Inv_G_IrPccQ (p0_base) | ir_stage gates the predicted-PCC update for a jalr (dec_cjalr) by cheri_pmode, so ir_pcc_cap_q follows ex1_pcc_cap_q | jalr branches of Inv_G_IrPccQ gated by KPmode |
+| Inv_A_IraRd0/1, Inv_A_IrbRd0/1 (stage 2 round 1) | pmode 0 writes x16..x31, which the register file stores as 32 bits, while rf_rdata2_q snoops the full write data | compare bits [31:0] under E2E_PMODE0 |
+| Inv_A_KPccWF | the RV32 data-capability abstraction leaves the mtvec/mepc metadata free | dropped under E2E_PMODE0 (PCC metadata unused) |
+| Inv_M_Cur, Inv_M_LsqPost[0/1], Inv_A_CpxWrMs | tracked mshwm values unconstrained; in pmode 0 mshwm/mshwmb are illegal CSRs and csr_lsu_wr_req_o needs cheri_pmode | new Inv_P0_{Dut,Past,Cur,Chk1,Cpx,Lsq}Mshwm and Inv_P0_MCur: they stay at the reset value 0 |
+
+Round 2 (p0r2_*) and stage 3 had no cex. KuduCfg2 with E2E_PMODE0
+(cfg2pm0_20261208) passed stages 1 and 2 with no cex on the same harness.

@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
-// Block-level formal proof of the K half of Env_DivLemma (README 4.4):
+// Block-level formal proof of the K half of Env_DivLemma (METHOD.md §3.1):
 // multdiv32 (UseDWMult = 0) at MD_FINISH holds the RISC-V M DIV/DIVU/REM/REMU
 // result of the operands, operator and signed mode it latched while MD_IDLE.
 // Every multdiv32 input is free (flush, enables, operator, signed mode,

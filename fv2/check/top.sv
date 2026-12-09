@@ -19,7 +19,7 @@
 `define KSBD dut.sbd_fifo_i
 `define KLSU dut.ls_pipeline_i.load_store_unit_i
 
-// Bus timing bounds (README 4.4), overridable with +define+ (the flow maps
+// Bus timing bounds (VARIANTS.md §3), overridable with +define+ (the flow maps
 // the environment variables of the same names). Grant within 0..*_GNT_MAX
 // cycles of the request; response 1..*_RSP_MAX cycles after the grant.
 `ifndef E2E_IGNT_MAX
@@ -83,7 +83,7 @@ module kudu_e2e_top (
   input  logic                         spec1_rd_tag_i,
   input  logic                         spec1_sc_ok_i
 `ifdef E2E_DERR
-  // Data-bus errors (README 4.4): the bus error of each word the spec
+  // Data-bus errors (VARIANTS.md §5): the bus error of each word the spec
   // accesses ([0] first, [1] second word), for its reads and its writes.
  ,input  logic [1:0]                   spec0_rd_err_i,
   input  logic [1:0]                   spec0_wr_err_i,
@@ -91,7 +91,7 @@ module kudu_e2e_top (
   input  logic [1:0]                   spec1_wr_err_i
 `endif
 `ifdef E2E_REVOKE
-  // Revocation map (README 4.4): one rigid symbolic revoked heap granule.
+  // Revocation map (VARIANTS.md §6): one rigid symbolic revoked heap granule.
  ,input  logic                         rvk_on_i,
   input  logic [14:0]                  rvk_ptr_i
 `endif
@@ -143,10 +143,19 @@ module kudu_e2e_top (
 
   // E2E_RV32: Kudu with CHERIoTEn = 0 (and RegW = 32, as the flow drops the
   // CHERIoT define), checked against the plain RV32 spec (spec_build rv32).
-`ifdef E2E_RV32
+  // E2E_PMODE0 (which also defines E2E_RV32): the CHERIoT build (CHERIoTEn = 1,
+  // RegW of a capability) with cheri_pmode_i = 0, against the same spec.
+  // KCheriEn is the build parameter, KPmode the effective CHERIoT mode
+  // (CHERIoTEn & cheri_pmode_i) that the harness's reference models use.
+`ifdef E2E_PMODE0
+  localparam bit KCheriEn = 1'b1;
+  localparam bit KPmode   = 1'b0;
+`elsif E2E_RV32
   localparam bit KCheriEn = 1'b0;
+  localparam bit KPmode   = 1'b0;
 `else
   localparam bit KCheriEn = 1'b1;
+  localparam bit KPmode   = 1'b1;
 `endif
 
   kudu_top #(
@@ -194,10 +203,15 @@ module kudu_e2e_top (
 
   ////////////////////// Environment //////////////////////
 
-  // Static configuration: CHERIoT mode, fixed boot address and hart ID.
+  // Static configuration: CHERIoT mode (cheri_pmode_i = 1 by default), fixed
+  // boot address and hart ID.
   // Under E2E_RV32 cheri_pmode_i is left free: every consumer masks it with
   // CHERIoTEn (alu_decoder gets the masked value from alu_pipeline).
-`ifndef E2E_RV32
+  // E2E_PMODE0 holds it at 0.
+`ifdef E2E_PMODE0
+  Env_Pmode:    assume property (@(posedge clk_i) !cheri_pmode_i);
+`elsif E2E_RV32
+`else
   Env_Pmode:    assume property (@(posedge clk_i) cheri_pmode_i);
 `endif
   Env_BootAddr: assume property (@(posedge clk_i) boot_addr_i == BootAddr);
@@ -338,11 +352,11 @@ module kudu_e2e_top (
 
   ////////////////////// Instruction restrictions //////////////////////
 
-  // Scope (README section 4.4): CSR instructions only touch CSRs modelled by
+  // Scope (METHOD.md section 1.3): CSR instructions only touch CSRs modelled by
   // both sides; no hardware breakpoints. Since 2026-11-26 the whole OP,
   // OP-IMM and AMO opcode spaces are in scope (B = Zba/Zbb/Zbc/Zbs and A =
   // LR/SC/AMO*.W, plus every unimplemented encoding there, which both sides
-  // must treat as illegal; the spec has Zbkb/Zbkx disabled, README 1.1).
+  // must treat as illegal; the spec has Zbkb/Zbkx disabled, SPEC.md §4.11).
   function automatic logic insn_in_scope(logic [31:0] insn, logic is_comp, logic [15:0] c_insn);
     logic [6:0]  opc, f7;
     logic [2:0]  f3;

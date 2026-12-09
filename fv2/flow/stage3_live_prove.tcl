@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Stage 3b (README.md §5.3): unbounded proof of the liveness lemmas from
+# Stage 3b (METHOD.md §6.6): unbounded proof of the liveness lemmas from
 # reset. The dwell lemmas (Live_D_* except D_Shadow), Live_StepK, Live_Wake
 # and Live_Irq have no spec in their cone, so the full engines see only
 # Kudu, the environment and the counters (D_Shadow and Progress read

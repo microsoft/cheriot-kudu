@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Spec-side narrowing lemma (README.md 4.4): the 256-bit product the Sail
+# Spec-side narrowing lemma (METHOD.md §3.2): the 256-bit product the Sail
 # spec computes for MUL/MULH* (execute_MUL, see spec_mul_check.sh) equals a
 # 66-bit product of the 33-bit sign/zero-extended operands. Self-contained:
 # it restates the spec expression and does not read the generated spec.

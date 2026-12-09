@@ -1,6 +1,6 @@
 # fv2/mut: RTL mutation batches
 
-These are the inputs of the mutation experiments in fv2/README.md §5.2
+These are the inputs of the mutation experiments in fv2/METHOD.md §5 (results: fv2/RESULTS.md §15)
 (batches 1 and 2, the fetch mutant) and in the reversed-bug batches (3 and 4).
 Each mutant injects one bug into a copy of `rtl/`. The experiment then checks
 that the harness catches the bug, or explains why it does not.
@@ -28,7 +28,7 @@ Recheck with:
 
 ## Running
 
-    export E2E_TOOLS=...                 # README.md 8.1 (spec builds, sail lib)
+    export E2E_TOOLS=...                 # SPEC.md §7 (spec builds, sail lib)
     fv2/mut/run_mutant.sh fv2/mut/batch1/m1_blt -           # default template
     fv2/mut/run_mutant.sh fv2/mut/batch1/m3_mulhsu - step12
     E2E_MUT_TAG=step3 fv2/mut/run_mutant.sh fv2/mut/batch1/m3_mulhsu - step12
@@ -67,7 +67,7 @@ The default template is `bmc12` for batch1 and batch2, `fetch_bmc` for fetch, an
 | Template | Was | What it does | Output |
 |---|---|---|---|
 | `bmc12` | `mut_*/mutrun.tcl` | From-reset BMC of every non-Inv assert. Length 12, 20 min. | `res.txt` |
-| `step12` | `mut_*/steprun{,3,4}.tcl` | Stage-2 induction step (§5.1, L0 form) on `cfg(<tag>,re)`. Optional `cfg(<tag>,stopat)`. | `<tag>.txt` |
+| `step12` | `mut_*/steprun{,3,4}.tcl` | Stage-2 induction step (fv2/METHOD.md §4.7, L0 form) on `cfg(<tag>,re)`. Optional `cfg(<tag>,stopat)`. | `<tag>.txt` |
 | `fetch_bmc` | `fchmut1_*/run.tcl` | BMC of `check/fetch.sv` plus the `C_Fetch*` covers. Length 20. | `res.txt` |
 | `actdorm` | `mut3_*/tmpl_mut3.tcl`, `mut4_*/tmpl_mut4.tcl` | Pass 1: BMC with cover `Act_<m>`, length 20. Pass 2: step on `Dorm_<m>` = `!act` and on `pre`. | `bmc.txt`, `step.txt` |
 | `bmc2` | `tmpl_k015b.tcl`, `tmpl_k034c.tcl` | Focused BMC of `Act` plus `cfg(bmc2,re)` asserts. | `bmc2.txt` |
@@ -88,7 +88,7 @@ Which properties fail, and why, should not change.
 
 The cex lengths below are the Jasper `min_length` values from the original runs.
 
-### batch1: plain-RV32 and CHERIoT bugs (§5.2)
+### batch1: plain-RV32 and CHERIoT bugs (fv2/METHOD.md §5)
 
 Provenance: `mut_20261124_221849`. BMC is `bmc12`. Step runs are
 `step12` with `E2E_MUT_TAG` = step, step3 or step4.
@@ -133,7 +133,7 @@ Provenance: `mut3_20261129_153555`, plus `ierr_20261129_180457/k013` for the `E2
 
 | Mutant | Reverses | Templates | Expected |
 |---|---|---|---|
-| k001_mtvecrmw | KUDU-001 (mtvec/mepc set/clear uses raw operand; cs_registers) | actdorm | **Dormant**: BMC NCEX 0, Act_ not covered. Step: Dorm_ proven, 0 cex. mtvec CSR accesses are outside the CSR whitelist (fv2/README.md §4.4, §1.1), so this is a scope limit. |
+| k001_mtvecrmw | KUDU-001 (mtvec/mepc set/clear uses raw operand; cs_registers) | actdorm | **Dormant**: BMC NCEX 0, Act_ not covered. Step: Dorm_ proven, 0 cex. mtvec CSR accesses are outside the CSR whitelist (fv2/METHOD.md §1.3, fv2/SPEC.md §4), so this is a scope limit. |
 | k013_fetcherr | KUDU-013 (fetch error flags lost; fetch_fifo64 and issuer) | actdorm; `E2E_IERR=1` actdorm | Default: **dormant** under Env_NoInstrErr: Act_ is uncovered to depth 21 and Dorm_ step-passes. With E2E_IERR=1: Act covered at 2, BMC Fetch_Iss1 cex 6, step Dorm_ cex and Special_Post_Mtval cex. |
 | k015_capmtval | KUDU-015 (cap/AMO fault mtval = addr_last_q; load_store_unit) | actdorm, bmc2 | actdorm: BMC Act covered at 7, NCEX 0. Step: Dorm_ cex and Inv_F_LsuCause cex (mcause 4, mtval 0x52). bmc2: Act 7, while Mtval/Mcause/Cmt_Trap are undetermined at depth 10–12 (120 min). Caught by the step only. |
 | k034_umodepriv | KUDU-034 (MRET/WFI outside M-mode do not trap; issuer) | actdorm, deep, bmc2 (`E2E_MUT_TAG=deep1` deep: inconclusive) | actdorm: BMC 0, step only Dorm_ cex. deep: Special_Post_Mcause cex at k=8 (950 s; mcause 0x1c vs 0x2). bmc2: Act 10, Special_TrapSysctl 12, Special_Post_Mcause 13. deep1: undetermined, killed. |

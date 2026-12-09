@@ -183,7 +183,7 @@ Two consequences:
 ## 3. Limitations
 
 Decision (2026-12-02): the dcache stays outside the end-to-end proof; these
-block-level proofs are its verification (fv2/README.md §4.4). The e2e
+block-level proofs are its verification (fv2/METHOD.md §1.7). The e2e
 harness keeps DCacheEn = 0, so the gaps below are not closed by e2e either.
 
 - The consumers of forwarded data are not verified anywhere: the issuer's

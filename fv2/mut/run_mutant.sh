@@ -40,7 +40,7 @@ fi
 TPL="$HERE/tcl/$TPLN.tcl"
 [ -f "$TPL" ] || { echo "run_mutant.sh: no template $TPL"; exit 1; }
 E2E_TOOLS=${E2E_TOOLS:-${T:-}}
-[ -n "$E2E_TOOLS" ] || { echo "run_mutant.sh: set E2E_TOOLS (README.md 8.1)"; exit 1; }
+[ -n "$E2E_TOOLS" ] || { echo "run_mutant.sh: set E2E_TOOLS (fv2/SPEC.md §7)"; exit 1; }
 JG=${JG:-$(command -v jg || true)}
 [ -n "$JG" ] || { echo "run_mutant.sh: jg not in PATH; set JG"; exit 1; }
 if [ -z "${2:-}" ] || [ "$2" = - ]; then

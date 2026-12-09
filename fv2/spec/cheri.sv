@@ -154,7 +154,7 @@ function automatic logic cap_eq(t_Capability a, t_Capability b);
   return cap_eq_noaddr(a, b) && (a.address == b.address);
 endfunction
 
-// Deviation (README 1.1): Kudu's PCC (pcc_cap_t) keeps only decoded
+// Deviation (SPEC.md §4.13): Kudu's PCC (pcc_cap_t) keeps only decoded
 // base32/top33, so an untagged cap with E>24 (e.g. from CSetHigh, installed
 // via MTCC) loses its raw B/T/E. An untagged PCC is compared on tag only
 // (its address is checked as the PC).

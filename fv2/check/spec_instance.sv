@@ -309,7 +309,7 @@ localparam logic [31:0] KMarchId   = csr_pkg::CSR_MARCHID_CHERI_VALUE;
 `KSPEC_INST(0, s0_pre)
 `KSPEC_INST(1, s0_post)
 
-// Load-time revocation (README 4.4). Without E2E_REVOKE nothing is revoked
+// Load-time revocation (VARIANTS.md §6). Without E2E_REVOKE nothing is revoked
 // (Env_NoRevoke). With it, one symbolic heap granule rvk_ptr_i (index of the
 // 8-byte granule from HeapBase, as Kudu's tsmap_ptr) is revoked when
 // rvk_on_i, and no other; top.sv ties Kudu's tsmap reads to the same map
@@ -328,7 +328,7 @@ assign s1_rvk = 1'b0;
 `undef KSPEC_DECL
 `undef KSPEC_INST
 
-// Harness restriction (Kudu divergence G, README 1.1): Kudu's PCC keeps only
+// Harness restriction (Kudu divergence G, SPEC.md §4.13): Kudu's PCC keeps only
 // decoded bounds, so a trap from an untagged PCC with E>24 leaves a lossy
 // MEPCC. A CSpecialRW read of it would expose the lost raw B/T/E in rd and
 // propagate it; such reads are excluded.
@@ -361,7 +361,7 @@ Env_NoDivGRd1: assume property (s1_upd && !s1_trap && f_mepc_rd(s1_dec.insn)
 // multdiv32 reaches MD_FINISH with its latched operands, operator and signed
 // mode equal to the recorded ones, its result is the recorded Sail result.
 // This is the composition of two lemmas proven outside the e2e harness
-// (README 4.4): multdiv32 computes the RISC-V div/rem reference on its
+// (METHOD.md 3.1): multdiv32 computes the RISC-V div/rem reference on its
 // latched inputs, and Sail's execute_DIV / execute_REM compute that reference.
 // Everything else (operand delivery, operator and sign, rd, timing, flush,
 // result write-back) stays proven here (Inv_H_Div*, Cmt_Wr).

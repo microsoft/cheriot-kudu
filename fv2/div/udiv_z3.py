@@ -2,7 +2,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Arithmetic half of the divider proof (README 4.4).
+"""Arithmetic half of the divider proof (METHOD.md §3.1).
 
 div/divfv.sv proves multdiv32 equal to f_rdiv, which wraps f_udiv (a plain
 restoring divider) in the RISC-V special cases. This script proves, with z3,

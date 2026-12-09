@@ -2,7 +2,7 @@
 // Licensed under the Apache License, Version 2.0, see LICENSE for details.
 // SPDX-License-Identifier: Apache-2.0
 
-// Stage-2 invariants (README section 5). Included last inside kudu_e2e_top.
+// Stage-2 invariants (METHOD.md section 4). Included last inside kudu_e2e_top.
 // They are asserted (and proven) like any other property, then assumed by
 // the induction steps of the end-to-end checks.
 //
@@ -139,7 +139,7 @@ Inv_A_Mpp:        assert property (`KCSR.mstatus_q.mpp inside {2'b11, 2'b00});
 // The CSR request held in the LSU came through Env_InsnScope at issue.
 // is_csr comes from ir_decoder: Zicsr (SYSTEM, funct3 != 0) or CSpecialRW
 // (also with CHERIoTEn = 0, where it is illegal and traps at issue, so the
-// LS-side f_is_csr/f_csr_ok accept it only under KCheriEn).
+// LS-side f_is_csr/f_csr_ok accept it only under KPmode, the effective pmode).
 function automatic logic inv_csr_ok(logic [31:0] insn);
   return (((insn[6:0] == 7'h73) && (insn[14:12] != 3'd0)) ||
           ((insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01))) &&
@@ -179,7 +179,7 @@ for (genvar k = 0; k < 2; k++) begin : g_inv_ir
   ) u_redec (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
-    .cheri_pmode_i (KCheriEn),
+    .cheri_pmode_i (KPmode),
     .debug_mode_i  (1'b0),
     .pcc_cap_i     ('0),
     .ir_reg_i      (rin),
@@ -210,7 +210,7 @@ for (genvar k = 0; k < 2; k++) begin : g_inv_ir
   compressed_decoder #(.CHERIoTEn (KCheriEn)) u_recdec (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
-    .cheri_pmode_i (KCheriEn),
+    .cheri_pmode_i (KPmode),
     .instr_i       (cin),
     .instr_o       (cout)
   );
@@ -257,7 +257,7 @@ for (genvar k = 0; k < 2; k++) begin : g_inv_irf
   ) u_fdec (
     .clk_i         (clk_i),
     .rst_ni        (rst_ni),
-    .cheri_pmode_i (KCheriEn),
+    .cheri_pmode_i (KPmode),
     .debug_mode_i  (1'b0),
     .pcc_cap_i     (ep),
     .ir_reg_i      (g_inv_ir[k].rin),
@@ -271,8 +271,9 @@ for (genvar k = 0; k < 2; k++) begin : g_inv_irf
                          (d.errs.bound_vio || (d.errs.asr_vio == f.errs.asr_vio)))));
 end
 Inv_G_IrPccQ: assert property (
-  (`KDUT.ir_valid[1] && g_fd1.is_jalr) ? (!g_fd1.ptaken || g_dpcc_eq(`KCSR.ir_pcc_cap_q, g_ppcc(g_fd1.ptarget))) :
-  (`KDUT.ir_valid[0] && g_fd0.is_jalr) ? (!g_fd0.ptaken || g_dpcc_eq(`KCSR.ir_pcc_cap_q, g_ppcc(g_fd0.ptarget))) :
+  // The predicted-PCC update (ir_stage dec_cjalr) is gated by cheri_pmode.
+  (KPmode && `KDUT.ir_valid[1] && g_fd1.is_jalr) ? (!g_fd1.ptaken || g_dpcc_eq(`KCSR.ir_pcc_cap_q, g_ppcc(g_fd1.ptarget))) :
+  (KPmode && `KDUT.ir_valid[0] && g_fd0.is_jalr) ? (!g_fd0.ptaken || g_dpcc_eq(`KCSR.ir_pcc_cap_q, g_ppcc(g_fd0.ptarget))) :
                                          g_dpcc_eq(`KCSR.ir_pcc_cap_q, `KCSR.ex1_pcc_cap_q));
 // Fetch only sets errs.fetch_err (and the compressed decoders illegal_c_insn);
 // the CHERI and illegal_insn bits of the stored s0_fifo words are always 0
@@ -359,10 +360,18 @@ end
 `define KIRS `KDUT.ir_stage_i
 `define KRF  `KDUT.regfile_i
 `ifndef E2E_CFG2
-Inv_A_IraRd0: assert property (`KIRS.ira_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.ira_raddr2_q.a0]);
-Inv_A_IraRd1: assert property (`KIRS.ira_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.ira_raddr2_q.a1]);
-Inv_A_IrbRd0: assert property (`KIRS.irb_rf_rdata2_q.d0 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a0]);
-Inv_A_IrbRd1: assert property (`KIRS.irb_rf_rdata2_q.d1 == `KRF.rf_reg[`KIRS.irb_raddr2_q.a1]);
+`ifdef E2E_PMODE0
+// pmode 0 writes x16..x31, which the register file keeps as 32 bits while
+// rf_rdata2_q snoops the full write data; the metadata is unused in pmode 0.
+`define KIR_EQ(A, B) ((A[31:0]) == (B[31:0]))
+`else
+`define KIR_EQ(A, B) ((A) == (B))
+`endif
+Inv_A_IraRd0: assert property (`KIR_EQ(`KIRS.ira_rf_rdata2_q.d0, `KRF.rf_reg[`KIRS.ira_raddr2_q.a0]));
+Inv_A_IraRd1: assert property (`KIR_EQ(`KIRS.ira_rf_rdata2_q.d1, `KRF.rf_reg[`KIRS.ira_raddr2_q.a1]));
+Inv_A_IrbRd0: assert property (`KIR_EQ(`KIRS.irb_rf_rdata2_q.d0, `KRF.rf_reg[`KIRS.irb_raddr2_q.a0]));
+Inv_A_IrbRd1: assert property (`KIR_EQ(`KIRS.irb_rf_rdata2_q.d1, `KRF.rf_reg[`KIRS.irb_raddr2_q.a1]));
+`undef KIR_EQ
 `endif
 // (Not under E2E_RV32: RV32I writes x16..x31.)
 // The register file keeps only 32 bits (and no revocation) for x16..x31,
@@ -454,7 +463,11 @@ function automatic logic inv_kpcc_ok(cheri_pkg::pcc_cap_t p);
                       ((p.base32 & m[31:0]) == 32'h0) && (({1'b0, p.top33} & m) == 34'h0) &&
                       (len <= (34'h1 << (6'(p.exp) + 6'd9))));
 endfunction
+// Not under E2E_PMODE0: the PCC metadata is unused in pmode 0, and the RV32
+// harness maps mtvec/mepc to plain addresses, leaving their metadata free.
+`ifndef E2E_PMODE0
 Inv_A_KPccWF:   assert property (inv_kpcc_ok(`KCSR.ex1_pcc_cap_q));
+`endif
 // SCR writes take cs1_fcap from the LSU's current request (stale or live).
 Inv_A_LsuCs1WF: assert property (`KLSU.lsu_req_info_q.is_csr |->
                                  inv_cap_ok(op2sail(`KLSU.lsu_req_info_q.cs1_fcap)) &&
@@ -780,12 +793,12 @@ Inv_E_AppExcl:     assert property (!(e_app_csr && (e_app_flush || e_app_special
 // a non-CSR entry leaves the tracked CSRs unchanged. mstatus.mie is left out
 // of the chain because a sentry CJALR (not in the LSQ) changes it at issue;
 // writes to mstatus/mie (wmie) are serialised, so a wmie entry is the only
-// one pending and its mie is linked too. Without CHERIoT (KCheriEn = 0) there
+// one pending and its mie is linked too. Without CHERIoT mode (KPmode = 0) there
 // are no sentries, so mie is linked throughout.
 // Both sides are spec states (e_cur_* tracks applied spec state), so MEPCC is
 // compared exactly; xepc_eq is only for Kudu-vs-spec.
 function automatic logic e_st_eq(e_st_t a, e_st_t b, logic with_mie);
-  if (!with_mie && KCheriEn) b.mstatus.mie = a.mstatus.mie;
+  if (!with_mie && KPmode) b.mstatus.mie = a.mstatus.mie;
   return (a.priv == b.priv) && (a.mstatus == b.mstatus) && (a.mie == b.mie) &&
          (a.mcause == b.mcause) && (a.mtval == b.mtval) &&
          (a.mscratch == b.mscratch) && (a.mshwmb == b.mshwmb) &&
@@ -885,7 +898,7 @@ Inv_E_SpEmpty:  assert property (st_special |-> (lsq_cnt_q == 3'd0) && !csr_chk1
   Inv_E_Cur_``NAME: assert property (past_valid |-> EQ(dut_``NAME, e_cur_``NAME)); \
   Inv_E_Eq_``NAME:  assert property (past_valid && !e_pend |-> cap_eq(e_cur_``NAME, past_``NAME));
 
-// Kudu's MEPCC is canonical except under Kudu divergence G (README 1.1): a
+// Kudu's MEPCC is canonical except under Kudu divergence G (SPEC.md §4.13): a
 // trap from an untagged PCC with E > 24, whose raw bounds Kudu does not keep,
 // builds MEPCC from Kudu's decoded bounds; xepc_eq then compares the address only.
 // E = 24 too: a trap from a PCC that is not canonical (Inv_B_PccWF).
@@ -915,7 +928,7 @@ Inv_E_MepcCanon: assert property (inv_cap_canon(dut_mepc) || (dut_mepc.E == 5'd2
 // invariants carry kreq through lsu_if and the LSU, and tie the spec trap
 // recorded at issue to Kudu's check of kreq.
 function automatic cheri_pkg::lschk_err_t f_chk(super_pkg::lsu_req_info_t r);
-  return cheri_pkg::check_ls_err(KCheriEn, 1'b0, r.cs1_fcap, r.cs2_valid, r.cs2_perms,
+  return cheri_pkg::check_ls_err(KPmode, 1'b0, r.cs1_fcap, r.cs2_valid, r.cs2_perms,
                                  r.addr, r.is_load, r.is_cap, r.data_type, r.amo_flag);
 endfunction
 // A stored lschk_err is either the decode default (0) or lsu_if's check of
@@ -1036,7 +1049,7 @@ Inv_F_ShPcc: assert property (past_valid && shadow_q |->
 // address, which Kudu's flush loads as special_pc_q (Exc_FlushPC).
 Inv_F_ShPc: assert property (past_valid && shadow_q |-> past_pc == past_mtvec.address);
 // An untagged PCC faults every fetch, so its ASR is unobservable (and may
-// differ: README 1.1, untagged E>24 MEPCC installed by MRET).
+// differ: SPEC.md §4.13, untagged E>24 MEPCC installed by MRET).
 Inv_F_PccSr: assert property (past_valid && !shadow_q && past_pcc.tag |->
                               past_pcc.access_system_regs == f_pcc_sr(`KCSR.ex1_pcc_cap_q, past_pc));
 // Full PCC link outside the shadow (as Special_State/Post_Pcc check it at
@@ -1109,7 +1122,7 @@ endfunction
 // load (read) or store (write); a CSR instruction does neither.
 function automatic logic f_is_csr(logic [31:0] insn);
   return ((insn[6:0] == 7'h73) && (insn[14:12] != 3'd0)) ||
-         (KCheriEn && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01));
+         (KPmode && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01));
 endfunction
 // cmplx_unit requests (amo_flag 0100/1000) start from NULL_LSU_REQ_INFO:
 // insn 0, word access, is_load only for the read. LR.W/SC.W (opcode 0x2f)
@@ -1135,9 +1148,9 @@ function automatic logic f_kreq_dec_ok(super_pkg::lsu_req_info_t r);
          (r.is_csr ? 1'b1 :
                      (((r.insn[6:0] == 7'h03) || (r.insn[6:0] == 7'h23) || lrsc) &&
                       (r.is_load == ((r.insn[6:0] == 7'h03) || (lrsc && !r.insn[27]))) &&
-                      (r.is_cap == (KCheriEn && (r.insn[14:12] == 3'd3))) &&
+                      (r.is_cap == (KPmode && (r.insn[14:12] == 3'd3))) &&
                       // CHERIoTEn = 0: funct3[1:0] = 3 (CLC/CSC) is illegal at issue
-                      (KCheriEn || (r.insn[13:12] != 2'b11)) &&
+                      (KPmode || (r.insn[13:12] != 2'b11)) &&
                       (r.data_type == dt) && (r.sign_ext == !r.insn[14])));
 endfunction
 // Env_NoDivGRd0/1 exclude a MEPCC read of a divergence-G MEPCC at issue; carry
@@ -1330,7 +1343,7 @@ function automatic e_st_t f_csr_post(lsq_ent_t x);
     end
     12'h304: r.mie = nw & 32'h7fff_0888;
     12'h340: r.mscratch = nw;
-    // mcause is WLRL: the spec (patched like Kudu, README 1.1) keeps 31 and 4:0.
+    // mcause is WLRL: the spec (patched like Kudu, SPEC.md §4.2) keeps 31 and 4:0.
     12'h342: r.mcause = {nw[31], 26'h0, nw[4:0]};
     12'h343: r.mtval = nw;
     12'hbc2: r.mshwmb = {nw[31:4], 4'h0};   // legalize_mshwm
@@ -1343,7 +1356,7 @@ endfunction
 // cs1 != 0 the SCR takes cs1; MTCC/MEPCC clear the address alignment bits
 // and drop the tag if they were set or the cap is sealed or not executable.
 function automatic logic f_csr_cap(logic [31:0] insn);
-  return KCheriEn && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01) &&
+  return KPmode && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01) &&
          (insn[24:22] == 3'b111);
 endfunction
 function automatic e_st_t f_csr_cap_post(lsq_ent_t x);
@@ -1412,7 +1425,7 @@ Inv_F_ShSrc: assert property (shadow_q |-> `KLSP.resp_err_latched || `KCMT.cmt_e
 // illegal in ir_decoder and traps at issue) or a CSpecialRW.
 function automatic logic f_csr_ok(logic [31:0] insn);
   return ((insn[6:0] == 7'h73) && (insn[13:12] != 2'b00) && insn_in_scope(insn, 1'b0, 16'h0)) ||
-         (KCheriEn && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01));
+         (KPmode && (insn[6:0] == 7'h5b) && (insn[14:12] == 3'd0) && (insn[31:25] == 7'h01));
 endfunction
 // A trap writes only mcause, mtval, MEPCC, mstatus.mie/mpie/mpp and priv.
 function automatic logic e_keep_eq(e_st_t a, e_st_t b);
@@ -1427,7 +1440,7 @@ endfunction
 function automatic logic e_trap_mst(e_st_t pre, e_st_t post);
   return !post.mstatus.mie && (post.priv == Machine) &&
          (post.mstatus.mpp == ((pre.priv == Machine) ? 2'b11 : 2'b00)) &&
-         (KCheriEn || (post.mstatus.mpie == pre.mstatus.mie));
+         (KPmode || (post.mstatus.mpie == pre.mstatus.mie));
 endfunction
 
 // In a trap's shadow spec_past_* is frozen at the trap's post-state, which
@@ -1586,7 +1599,9 @@ Inv_E_ShPriv:    assert property (past_valid && shadow_q |-> past_priv == Machin
 // set_address in CSpecialRW legalisation) are consistent with the rest.
 function automatic logic f_fcap_wf(cheri_pkg::full_cap_t c);
 `ifdef E2E_RV32
+`ifndef E2E_PMODE0
   return 1'b1;  // plain 32-bit data (FullW = 32), no derived fields
+`endif
 `endif
   // derived fields agree with the op_cap form, and (for tagged caps) the
   // correction bits agree with the address as reg2opcap recomputes them
@@ -1683,6 +1698,26 @@ for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_lsqm
     Inv_M_LsqChain: assert property (past_valid && occ && !ent.shadow |-> ent.pre_mshwm == prv.mshwm);
   end
 end
+`ifdef E2E_PMODE0
+// pmode 0: mshwm/mshwmb are illegal CSRs (cs_registers) and the LSU never
+// requests a store lowering (load_store_unit csr_lsu_wr_req_o needs
+// cheri_pmode), so both keep their reset value 0, and so does the spec mshwm
+// (no store address is below 0). Every tracked mshwm value is therefore 0.
+Inv_P0_DutMshwm:  assert property ((dut_mshwm == 32'h0) && (dut_mshwmb == 32'h0));
+Inv_P0_PastMshwm: assert property ((past_mshwm == 32'h0) && (past_mshwmb == 32'h0));
+Inv_P0_MCur:      assert property (m_cur == 32'h0);
+Inv_P0_CurMshwm:  assert property (m_cur_pend && !lsq_cur_q.shadow |->
+                                   (lsq_cur_q.pre_mshwm == 32'h0) && (lsq_cur_q.mshwm == 32'h0));
+Inv_P0_Chk1Mshwm: assert property (csr_chk1_q && !csr_ent1_q.shadow |->
+                                   (csr_ent1_q.pre_mshwm == 32'h0) && (csr_ent1_q.mshwm == 32'h0));
+Inv_P0_CpxMshwm:  assert property ((`KCPX.cmplx_fsm_cs != 2'h0) && amo_rec_v_q |->
+                                   (amo_wr_ent_q.pre_mshwm == 32'h0) && (amo_wr_ent_q.mshwm == 32'h0));
+for (genvar k = 0; k < LsqDepth; k++) begin : g_inv_p0m
+  Inv_P0_LsqMshwm: assert property (g_inv_lsqm[k].occ && !g_inv_lsqm[k].ent.shadow |->
+                                    (g_inv_lsqm[k].ent.pre_mshwm == 32'h0) &&
+                                    (g_inv_lsqm[k].ent.mshwm == 32'h0));
+end
+`endif
 // A non-trapping AMO's mshwm update is its write's (amo_wr_ent_q.mshwm ==
 // past_mshwm, Inv_A_CpxWrPast): until the write is pushed (WAIT_RD,
 // AMO_WRITE) the youngest request / m_cur still hold the AMO's pre value.

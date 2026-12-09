@@ -1,6 +1,6 @@
 # Multiplier lemma proofs
 
-These are the block-level proofs behind Env_MulLemma (fv2/README.md §4.4,
+These are the block-level proofs behind Env_MulLemma (fv2/METHOD.md §3.2,
 "Multiply lemma"). They compose (K), "the Kudu multiplier computes a*b",
 and (S), "the spec's MUL product equals a 66-bit product".
 
@@ -70,7 +70,7 @@ OK line 94339: zz411397 = {unsigned'(256'(signed'({zz411391}))) * unsigned'(256'
 
 It passes for out, out_ierr and out_derr. That the operands are sign- or
 zero-extended 33-bit values (assumptions A_x/A_y) is by inspection of
-execute_MUL (fv2/README.md §4.4).
+execute_MUL (fv2/METHOD.md §3.2).
 
 `spec_mul_check.sh <spec_out_dir> <new_dir>` also writes a "narrowed"
 spec. It copies ibexspec.sv with that one line replaced by the 66-bit

@@ -17,7 +17,7 @@ if {[info exists ::env(E2E_TOOLS)]} {
 } elseif {[info exists ::env(T)]} {
   set tools $::env(T)
 } else {
-  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, README.md 8.1)"
+  error "E2E_TOOLS is not set (source fv2/spec_build/env.sh, fv2/SPEC.md §7)"
 }
 
 set fv2Root  [file dirname [file normalize [info script]]]
@@ -37,7 +37,7 @@ clear -all
 # SYNTHESIS drops the tracer and simulation-only code; KUDU_FORMAL_RTL selects
 # the Jasper-friendly regfile read mux (as in fv/kudu.jp.f).
 set rtlDefs {+define+SYNTHESIS +define+CHERIoT +define+KUDU_FORMAL_RTL}
-# RV32 (README 4.4): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
+# RV32 (VARIANTS.md §7): E2E_RV32=1 proves kudu_top with CHERIoTEn=0 against the
 # plain RV32 spec (spec_build VARIANT=rv32): no CHERIoT define (RegW=32), the
 # rv32 type shim instead of ext_bounds.sv. Exclusive with IERR/DERR/REVOKE.
 set extSv $fv2Root/spec/ext_bounds.sv

@@ -190,7 +190,7 @@ plus one RTL change that no proof or regression has seen yet.
 - spec_mtcc_unrecoverable is not counted in int_err_o
   (**spec/spec_api.sv:11-16, 419-423**).
 - The spec is also aligned to Kudu for sfence and U-mode wfi
-  (**README.md §1.1**).
+  (**SPEC.md §4**, formerly README.md §1.1).
 - These are deliberate, but each is a place where a divergence of the same
   shape would be hidden. Record each one as an explicit waiver in the README,
   with the reason and the matching Sail/Kudu behaviour.
@@ -258,10 +258,10 @@ tracked in README.md §6.1.
 | 3 | Closed. Scope is taken from the raw fetched bits (insn_in_scope, Scope_* asserts). The remaining wrong-path pruning is review 2 gap 5 (§6.1). |
 | 4 | Closed. alas() uses an exact cap_eq unless E2E_REVOKE. |
 | 5 | Open. See §6.1: "One configuration", "No memory model" and "CSR scope". The dcache is verified at block level (dcache/README.md). The A and B extensions were brought into scope on 2026-11-26. |
-| 6 | Partly closed. Stage 3 liveness is done (§5.3). Env_IrqHeld is still open (§6.1). |
+| 6 | Partly closed. Stage 3 liveness is done (METHOD.md §6). Env_IrqHeld is still open (§6.1). |
 | 7 | Closed. The output asserts were added (Mem_CapStoreBits/Be, Mem_AmoFlag, Bus_*ReqHold, Out_FatalErr0/1); the tsmap port is not checked (§6). |
 | 8 | Closed. Round r10 (2026-11-27) and round c3 (2026-12-06) are complete runs on the then-current harness and RTL. |
-| 9 | Accepted. These are documented as divergences (§1.1; §6.1 "Lossy MEPCC read"). |
+| 9 | Accepted. These are documented as divergences (SPEC.md §4; §6.1 "Lossy MEPCC read"). |
 | 10 | Open (§6.1 "DUT-sourced constants"). |
 | 11 | Open: no SEC has been run (§6.1 "Formal-only RTL"). |
-| 12 | Closed. Templates are in flow/ and the spec build is in spec_build/; a clean-room rebuild was checked on 2026-12-03 (§8.1). |
+| 12 | Closed. Templates are in flow/ and the spec build is in spec_build/; a clean-room rebuild was checked on 2026-12-03 (SPEC.md §7.4). |

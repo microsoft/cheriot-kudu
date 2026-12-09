@@ -3,7 +3,7 @@
 # Licensed under the Apache License, Version 2.0, see LICENSE for details.
 # SPDX-License-Identifier: Apache-2.0
 
-# Multiplier lemma proofs (README.md 4.4, fv2/mult/README.md).
+# Multiplier lemma proofs (METHOD.md §3.2, fv2/mult/README.md).
 # usage: run_mult.sh <job> [rundir]
 #   lec        Conformal LEC, variants V1..V4 (expect 66/66 Equivalent each)
 #   lecmut     LEC sanity check M2: V2 with a mutated 3:2 compressor

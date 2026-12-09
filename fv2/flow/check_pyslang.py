@@ -9,14 +9,17 @@ from pyslang import driver as sd
 SUPER = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 T = os.environ.get("E2E_TOOLS") or os.environ.get("T")
 if not T:
-    sys.exit("check_pyslang.py: set E2E_TOOLS (README.md 8.1)")
+    sys.exit("check_pyslang.py: set E2E_TOOLS (fv2/SPEC.md §7)")
 RTL = SUPER + "/rtl"
 FV2 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # -DE2E_IERR (instruction-bus errors) needs the spec with fetch_bus_err.
 # -DE2E_DERR (data-bus errors) needs the spec with data_rd_err/data_wr_err.
 # -DE2E_RV32 (Kudu with CHERIoTEn=0) needs the plain RV32 spec, no CHERIoT
 # define (super_pkg 32-bit registers) and rv32_types.sv instead of ext_bounds.sv.
-RV32 = "-DE2E_RV32" in sys.argv[1:]
+# -DE2E_PMODE0 (CHERIoT build, cheri_pmode_i = 0) uses the same spec and harness
+# switch (E2E_RV32 is added) but keeps the CHERIoT define.
+PM0 = "-DE2E_PMODE0" in sys.argv[1:]
+RV32 = PM0 or "-DE2E_RV32" in sys.argv[1:]
 SPEC = T + "/upstream_spec/" + ("out_rv32" if RV32 else
                                 "out_derr" if "-DE2E_DERR" in sys.argv[1:] else
                                 "out_ierr" if "-DE2E_IERR" in sys.argv[1:] else "out")
@@ -39,11 +42,13 @@ files = [f"{RTL}/{f}.sv" for f in rtl_files] + [
 ]
 incs = [RTL, f"{T}/src/sail/lib/sv", SPEC, f"{FV2}/spec", f"{FV2}/check"]
 
-args = ["slang", "--single-unit", "-DSYNTHESIS=1"] + ([] if RV32 else ["-DCHERIoT=1"]) + ["-DKUDU_FORMAL_RTL=1",
+args = ["slang", "--single-unit", "-DSYNTHESIS=1"] + ([] if RV32 and not PM0 else ["-DCHERIoT=1"]) + ["-DKUDU_FORMAL_RTL=1",
         "--top", "kudu_e2e_top", "--error-limit=1000", "--allow-hierarchical-const", "--allow-genblk-reference",
         "--ignore-unknown-modules"]
 # extra defines from the command line, e.g. -DE2E_LIVE -DE2E_LIVE_NATIVE (stage 3)
 args += [a for a in sys.argv[1:] if a.startswith("-D")]
+if PM0 and "-DE2E_RV32" not in args:
+    args.append("-DE2E_RV32")
 args += [f"-I{i}" for i in incs] + files
 
 d = sd.Driver(); d.addStandardArgs(); d.setTerminalColorsEnabled(False)
