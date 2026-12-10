@@ -8,6 +8,7 @@ Default is a read-only freshness check; --write updates only the generated block
 Semantic eligibility remains in the SystemVerilog operand-role helpers.
 """
 import argparse
+import re
 from pathlib import Path
 
 FAMILIES = ("arithmetic", "muldiv", "bitmanip", "control", "memory",
@@ -39,8 +40,10 @@ def generate():
                 excludes.append("(cp_rs1_addr == 0 && cp_cs1_tag != 0)")
         lines = [f"    {name}: cross {', '.join(axes)}", f"        iff ({guard}) {{"]
         if cap or family == "cheri":
-            lines += ["      option.weight = kudu_top.CHERIoTEn ? 1 : 0;"]
+            lines += [f"      ignore_bins cheri_only = {name} with (fmode == FCOV_RV32);"]
         terms = [f"operand_family(cp_instruction) != OF_{family.upper()}", *excludes]
+        # Goal helpers score only the saved modes of this run's database mode.
+        terms = [re.sub(r"\b(\w+_goal)\(", r"\1(fmode, ", term) for term in terms]
         terms = [term.replace("cp_instruction", "isa_instr_e'(cp_instruction)")
                  .replace("cp_immediate", "immediate_class_e'(cp_immediate)")
                  for term in terms]
@@ -69,7 +72,7 @@ def generate():
     def point(name, expression, guard, bins):
         blocks.append("\n".join([
             f"    {name}: coverpoint {expression}", f"        iff ({guard}) {{",
-            "      option.weight = 0;", *("      " + line for line in bins), "    }"]))
+            "      option.weight = 0; type_option.weight = 0;", *("      " + line for line in bins), "    }"]))
 
     for name, mask, detail in (
             ("access", "001111", {"memory_capability", "load_capability", "data_only"}),
@@ -116,8 +119,7 @@ def generate():
            "bins capability_store[] = {12, 13};", "bins store_local[] = {14, 15};"])
     point("cp_unseal_global", "{cs1.cperms[5], cs2.cperms[5]}",
           f"{cap1} && {cap2} && instruction == ISA_CUNSEAL", ["bins global_pair[] = {[0:3]};"])
-    immediate = ("!(immediate_goal(cp_instruction, 0, cp_immediate) || "
-                 "(kudu_top.CHERIoTEn && immediate_goal(cp_instruction, 1, cp_immediate)))")
+    immediate = "!immediate_mode_goal(cp_instruction, cp_immediate)"
     for family in FAMILIES:
         blocks.append(f"    // {family.upper()}: only actual source/destination roles contribute goals.")
         for s in (0, 1):

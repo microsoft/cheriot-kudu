@@ -107,7 +107,7 @@ module kudu_fcov_alu
     end
   end
 
-  covergroup cg_ma_alu @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_alu(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = {"FC_MA_EX.", PlName};
 
@@ -180,7 +180,7 @@ module kudu_fcov_alu
 
     cp_is_cheri: coverpoint ex1_is_cheri
         iff (cheri_active && us_valid_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_is_cheri with (fmode == FCOV_RV32);
       bins capability[] = {[0:CHERIoTEn]};
     }
 
@@ -189,36 +189,36 @@ module kudu_fcov_alu
     // reaches the ALU. Debug mode skips that check, so it is excluded here.
     // AssertAuipccPccExecutable / AssertAuipccPccEncoding are the twins.
     cp_auipcc_pcc_tag: coverpoint auipcc_pcc.valid iff (auipcc_accepted && !debug_mode_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_tag with (fmode == FCOV_RV32);
       bins valid = {1};
       illegal_bins untagged = {0};
     }
     // A tagged capability never has the reserved bit set (memory invariant).
     cp_auipcc_pcc_reserved: coverpoint auipcc_pcc.rsvd iff (auipcc_accepted && !debug_mode_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_reserved with (fmode == FCOV_RV32);
       bins zero = {0};
       illegal_bins set = {1};
     }
     // cperms[4:3] == 2'b01 is the executable format (cheri_pkg.sv:184).
     cp_auipcc_pcc_cperms: coverpoint auipcc_pcc.cperms iff (auipcc_accepted && !debug_mode_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_cperms with (fmode == FCOV_RV32);
       bins executable[] = {[8:15], [40:47]};
       illegal_bins not_executable = {[0:7], [16:39], [48:63]};
     }
     cp_auipcc_pcc_otype: coverpoint auipcc_pcc.otype iff (auipcc_accepted && !debug_mode_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_otype with (fmode == FCOV_RV32);
       bins unsealed = {0};
       illegal_bins sealed = {[1:7]};
     }
     // cexp = exp ^ 31 for exp 0..24 (cheri_pkg.sv:753), 0 when denormal, so
     // 1..6 would be an exponent above 24 (memory invariant).
     cp_auipcc_pcc_cexp: coverpoint auipcc_pcc.cexp iff (auipcc_accepted && !debug_mode_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_cexp with (fmode == FCOV_RV32);
       bins exponent[] = {0, [7:31]};
       illegal_bins above_max = {[1:6]};
     }
     cp_auipcc_pcc_base: coverpoint auipcc_pcc.base9 iff (auipcc_accepted) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_base with (fmode == FCOV_RV32);
       bins zero = {0};
       bins one = {1};
       bins low = {[2:254]};
@@ -227,7 +227,7 @@ module kudu_fcov_alu
       bins maximum = {511};
     }
     cp_auipcc_pcc_top: coverpoint auipcc_pcc.top8 iff (auipcc_accepted) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_auipcc_pcc_top with (fmode == FCOV_RV32);
       bins zero = {0};
       bins one = {1};
       bins low = {[2:126]};
@@ -298,7 +298,7 @@ module kudu_fcov_alu
     }
   endgroup
 
-  cg_ma_alu u_cg_alu = new();
+  cg_ma_alu u_cg_alu = new(fcov_mode(CHERIoTEn));
 
   // The SVA twin of the error check is in kudu_sva_alu.
 
@@ -365,7 +365,7 @@ module kudu_fcov_branch_unit
     assign cjalr_errors = Slot == 0 ? ir0_cjalr_err_o : ir1_cjalr_err_o;
 
     // Evaluate rather than require issue: a CJALR fault prevents issue.
-    covergroup cg_ma_branch @(posedge clk_i iff (rst_ni && eval_valid));
+    covergroup cg_ma_branch(fcov_mode_e fmode) @(posedge clk_i iff (rst_ni && eval_valid));
       option.per_instance = 1;
       option.name = Slot == 0 ? "FC_MA_EX.branch.ir0" : "FC_MA_EX.branch.ir1";
 
@@ -434,13 +434,13 @@ module kudu_fcov_branch_unit
       }
       cp_cjalr_errors: coverpoint cjalr_errors
           iff (cjalr_active && dec.is_jalr) {
-        option.weight = CHERIoTEn ? 1 : 0;
+        ignore_bins cheri_only = cp_cjalr_errors with (fmode == FCOV_RV32);
         // {execute permission, sealing rules, tag}; combinations are legal.
         bins mask[] = {[3'd0:3'd7]} with (CHERIoTEn || item == 0);
       }
     endgroup
 
-    cg_ma_branch u_cg_branch = new();
+    cg_ma_branch u_cg_branch = new(fcov_mode(CHERIoTEn));
   end
 
 `endif  // KUDU_FCOV_OFF
@@ -694,7 +694,7 @@ module kudu_fcov_mult
     end
   end
 
-  covergroup cg_ma_mult @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_mult(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_EX.mult";
 
@@ -808,6 +808,8 @@ module kudu_fcov_mult
     cp_input_category: coverpoint fcov_instr_cat(sel_dec)
         iff (us_valid_i && multpl_rdy_o &&
              (cheri_active || fcov_instr_cat(sel_dec) inside {IC_MUL, IC_DIV})) {
+      // CHERI-mode JALR is the only JALR routed to the mult pipeline (issuer.sv:339).
+      ignore_bins cheri_only = cp_input_category with (fmode == FCOV_RV32 && kudu_instr_cat_e'(item) inside {IC_JALR, IC_CHERI_INSPECT, IC_CHERI_MODIFY});
       bins category[] = {IC_MUL, IC_DIV, IC_JALR, IC_CHERI_INSPECT, IC_CHERI_MODIFY}
         with (CHERIoTEn || kudu_instr_cat_e'(item) inside {IC_MUL, IC_DIV});
     }
@@ -815,11 +817,11 @@ module kudu_fcov_mult
 
     cp_cjalr: coverpoint ex1_is_cjalr
         iff (cheri_active && us_valid_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr with (fmode == FCOV_RV32);
       bins hit = {1'b1};
     }
     cp_setbounds_op: coverpoint fcov_setbounds_op() iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_op with (fmode == FCOV_RV32);
       bins setbounds = {FCOV_SB_SETBOUNDS};
       bins setboundsexact = {FCOV_SB_SETBOUNDSEXACT};
       bins setboundsimm = {FCOV_SB_SETBOUNDSIMM};
@@ -827,13 +829,13 @@ module kudu_fcov_mult
     }
     cp_setbounds_result_tag: coverpoint mult_pipeline.ex2_bounds.fcap.valid
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_result_tag with (fmode == FCOV_RV32);
       bins cleared = {1'b0};
       bins valid = {1'b1};
     }
     cp_setbounds_reason: coverpoint fcov_setbounds_reason()
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_reason with (fmode == FCOV_RV32);
       bins none = {FCOV_SB_OK};
       bins exact_inexact = {FCOV_SB_EXACT_INEXACT};
       bins out_of_parent_bounds = {FCOV_SB_OUT_OF_BOUNDS};
@@ -841,7 +843,7 @@ module kudu_fcov_mult
     }
     cp_setbounds_rounding: coverpoint fcov_setbounds_rounding()
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_rounding with (fmode == FCOV_RV32);
       bins exact = {FCOV_SB_EXACT_REP};
       bins top = {FCOV_SB_TOP_ROUNDED};
       bins base = {FCOV_SB_BASE_ROUNDED};
@@ -849,7 +851,7 @@ module kudu_fcov_mult
     }
     cp_setbounds_exp_path: coverpoint fcov_setbounds_path()
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_exp_path with (fmode == FCOV_RV32);
       bins normal = {FCOV_SB_PATH_NORMAL};
       bins overflow_second = {FCOV_SB_PATH_OVERFLOW_SECOND};
       bins rndn_explen_gt_expb = {FCOV_SB_PATH_RNDN_EXPLEN_GT_EXPB};
@@ -857,7 +859,7 @@ module kudu_fcov_mult
     }
     cp_setbounds_exp_class: coverpoint mult_pipeline.ex2_bounds.fcap.exp
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_exp_class with (fmode == FCOV_RV32);
       bins zero = {5'd0};
       bins small_exp = {[5'd1:5'd8]};
       bins large_exp = {[5'd9:5'd23]};
@@ -865,7 +867,7 @@ module kudu_fcov_mult
     }
     cp_setbounds_length_class: coverpoint fcov_setbounds_req_len()
         iff (setbounds_sample) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_setbounds_length_class with (fmode == FCOV_RV32);
       bins zero = {33'h0};
       bins small_exact = {[33'h1:33'hff]};
       bins large_needing_rounding = {[33'h100:33'h7fff_ffff]};
@@ -874,22 +876,24 @@ module kudu_fcov_mult
     // EX2 holding an instruction it cannot retire this cycle (divide still
     // iterating, or WB back-pressure). SetBounds/CJALR exist only on CHERIoT HW.
     cp_ex2_busy_op: coverpoint ex2_mp_class iff (ex2_valid && !ex2_rdy) {
+      ignore_bins cheri_only = cp_ex2_busy_op with (fmode == FCOV_RV32 && fcov_mp_class_e'(item) inside {FCOV_MP_SETBOUNDS, FCOV_MP_CJALR});
       bins op[] = {FCOV_MP_MULT, FCOV_MP_DIV, FCOV_MP_SETBOUNDS, FCOV_MP_CJALR}
           with (CHERIoTEn || item inside {FCOV_MP_MULT, FCOV_MP_DIV});
     }
     // Instruction presented by the issuer to EX1.
     cp_us_op: coverpoint us_mp_class iff (us_valid_i) {
+      ignore_bins cheri_only = cp_us_op with (fmode == FCOV_RV32 && fcov_mp_class_e'(item) inside {FCOV_MP_SETBOUNDS, FCOV_MP_CJALR});
       bins op[] = {FCOV_MP_MULT, FCOV_MP_DIV, FCOV_MP_SETBOUNDS, FCOV_MP_CJALR}
           with (CHERIoTEn || item inside {FCOV_MP_MULT, FCOV_MP_DIV});
     }
     cp_cjalr_pcc_set: coverpoint cjalr_pcc_set_o
         iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_pcc_set with (fmode == FCOV_RV32);
       bins hit = {1'b1};
     }
     cp_cjalr_mie: coverpoint {cjalr_clr_mie_o, cjalr_set_mie_o}
         iff (cheri_active && us_valid_i && multpl_rdy_o && ex1_is_cjalr) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_mie with (fmode == FCOV_RV32);
       bins none = {2'b00};
       bins set  = {2'b01};
       bins clr  = {2'b10};
@@ -972,20 +976,20 @@ module kudu_fcov_mult
     x_div_op_completion: cross cp_div_complete_op, cp_div_completion_path;
     x_mulh_operands: cross cp_mulh_op_sem, cp_mulh_operand_a_class, cp_mulh_operand_b_class;
     x_setbounds_op_reason: cross cp_setbounds_op, cp_setbounds_reason {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_setbounds_op_reason with (fmode == FCOV_RV32);
       // Only CSetBoundsExact sets req_exact (rtl/mult_pipeline.sv).
       ignore_bins inexact_non_exact_op = binsof(cp_setbounds_reason.exact_inexact) &&
           !binsof(cp_setbounds_op.setboundsexact);
     }
     x_setbounds_op_rounding: cross cp_setbounds_op, cp_setbounds_rounding {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_setbounds_op_rounding with (fmode == FCOV_RV32);
       // RoundDown uses exp = min(explen, count_tz(addr)) (cheri_pkg.sv), so the
       // base is always exact (AssertMultRndnBaseExact).
       illegal_bins rndn_base_rounded = binsof(cp_setbounds_op.setboundsrounddown) &&
           (binsof(cp_setbounds_rounding.base) || binsof(cp_setbounds_rounding.top_and_base));
     }
     x_setbounds_op_exp_path: cross cp_setbounds_op, cp_setbounds_exp_path {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_setbounds_op_exp_path with (fmode == FCOV_RV32);
       // fcov_setbounds_path() returns rndn_* paths only for CSetBoundsRoundDown.
       ignore_bins rndn_path_other_op =
           (binsof(cp_setbounds_exp_path.rndn_explen_gt_expb) ||
@@ -997,13 +1001,13 @@ module kudu_fcov_mult
           binsof(cp_setbounds_op.setboundsrounddown);
     }
     x_setbounds_op_length: cross cp_setbounds_op, cp_setbounds_length_class {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_setbounds_op_length with (fmode == FCOV_RV32);
       // CSetBoundsImm length is a 12-bit unsigned immediate.
       ignore_bins imm_huge_length = binsof(cp_setbounds_op.setboundsimm) &&
           binsof(cp_setbounds_length_class.near_2g_to_4g);
     }
     x_setbounds_result_reason: cross cp_setbounds_result_tag, cp_setbounds_reason {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_setbounds_result_reason with (fmode == FCOV_RV32);
       // set_bounds/set_bounds_rndn clear the tag for every failure reason.
       ignore_bins valid_with_failure = binsof(cp_setbounds_result_tag.valid) &&
           !binsof(cp_setbounds_reason.none);
@@ -1013,7 +1017,7 @@ module kudu_fcov_mult
         iff (ex2_valid && !ex2_rdy && us_valid_i);
   endgroup
 
-  cg_ma_mult u_cg_mult = new();
+  cg_ma_mult u_cg_mult = new(fcov_mode(CHERIoTEn));
 
   // The SVA twins of the illegal_bins above are in kudu_sva_mult.
 
@@ -1056,7 +1060,7 @@ module kudu_fcov_cmplx
   localparam logic [1:0] CU_AMO_WRITE   = 2'd2;
   localparam logic [1:0] CU_AMO_WAIT_WR = 2'd3;
 
-  covergroup cg_ma_cmplx @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_cmplx(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_EX.cmplx";
 
@@ -1115,7 +1119,7 @@ module kudu_fcov_cmplx
     cp_flush:      coverpoint flush_i { bins hit = {1'b1}; }
   endgroup
 
-  cg_ma_cmplx u_cg_cmplx = new();
+  cg_ma_cmplx u_cg_cmplx = new(fcov_mode());
 
   // The SVA twins of the illegal_bins above are in kudu_sva_cmplx.
 

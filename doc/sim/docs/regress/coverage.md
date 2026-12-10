@@ -20,22 +20,27 @@ for simv and **simv32.vdb** for simv32. Each simulation records its test
 data into a database given with -cm_dir, and **urg** merges test data with
 a design database.
 
-## Two hardware builds, two databases
+## One database per operating mode
 
-The CHERIoT and RV32 simulators are different elaborations (CHERIoTEn=1
-and CHERIoTEn=0), so their coverage is kept in **separate databases** and
-must never be merged:
+Functional coverage is collected **separately per operating mode**. Each
+covergroup is constructed with the run's coverage mode (fcov_mode() in
+**sim/fcov/kudu_fcov_pkg.sv**, from CHERIoTEn and +PMODE) and ignores, at
+run time, the bins that cannot be meaningful in that mode. The modes
+therefore have different covergroup shapes, and their databases must
+never be merged:
 
-| Database suffix | Build | Runtime modes merged into it |
-|---|---|---|
-| _cheriot.vdb | simv (CHERIoTEn=1) | +PMODE=1 and +PMODE=0 together |
-| _rv32.vdb | simv32 (CHERIoTEn=0) | RV32 only |
+| Database suffix | Simulator and run-time mode | Coverage mode | Excluded from the score |
+|---|---|---|---|
+| _rv32.vdb | simv32 (CHERIoTEn=0) | FCOV_RV32 | CHERIoT-only bins |
+| _p0.vdb | simv, +PMODE=0 | FCOV_RV32 | CHERIoT-only bins |
+| _p1.vdb | simv, +PMODE=1 | FCOV_CHERI | RV32-only bins (AUIPC, C.ADDI4SPN, C.ADDI16SP, MTVEC/MEPC/DPC/DSCRATCH accesses, ALU-stage JALR, ...) |
+| _p2.vdb | simv, +PMODE=2 (mode-switch tests) | FCOV_SWITCH | nothing; cp_mode is scored only here |
 
-CHERIoT-only coverpoints sample only in CHERIoT mode, so they are not
-applicable in the RV32 report and remain goals in the CHERIoT report.
-Coverage from different pipeline configurations, or from builds with a
-different coverage model, does not merge either; start a new database after
-changing the RTL or the coverage model.
+There are no pmode coverpoints or pmode crosses: the database identifies
+the mode. Coverage from different pipeline configurations, or from builds
+with a different coverage model, does not merge either; start a new
+database after changing the RTL or the coverage model. Databases from
+before this scheme (_cheriot.vdb, unsuffixed) are incompatible.
 
 ## Coverage regression
 
@@ -56,9 +61,10 @@ simulations run one after another.
 3. It runs the tests: RV32 programs on simv32 and on simv with +PMODE=0,
    CHERIoT and debug programs on simv with +PMODE=1. riscv-tests add
    +RISCV_TEST_SUITE.
-4. It merges this run's data with the fresh design database into
-   **cov_kudu_regr_cheriot.vdb** and **cov_kudu_regr_rv32.vdb**
-   (in the work directory unless --cov_dir is given).
+4. It merges this run's data per partition with the fresh design database
+   of its build into **cov_kudu_regr_p0.vdb**, **cov_kudu_regr_p1.vdb**
+   and **cov_kudu_regr_rv32.vdb** (and **cov_kudu_regr_p2.vdb** for tests
+   run with +PMODE=2), in the work directory unless --cov_dir is given.
 
 A riscv-test fails if its log lacks "RISCV Test passed"; the directed tests
 must print their UART verdict; for the other mini tests only the exit code
@@ -79,10 +85,10 @@ earlier result.
 | --list | List the selected tests and exit |
 | --conf 0..3 | Pipeline configuration |
 | --work_dir &lt;dir&gt; | Output base for the builds, runs, raw data, reports and (by default) the databases; default sim/run/temp_cov_regression |
-| --cov_dir &lt;base&gt; | Database basename; _cheriot.vdb and _rv32.vdb are appended |
-| --cov_report | Write an urg report to &lt;work_dir&gt;/urgReport_&lt;build&gt; |
+| --cov_dir &lt;base&gt; | Database basename; _p0.vdb, _p1.vdb, _p2.vdb or _rv32.vdb is appended |
+| --cov_report | Write an urg report to &lt;work_dir&gt;/urgReport_&lt;partition&gt; |
 | --no_cov | Run without coverage |
-| --cov_tag, --keep_run_cov, --design_vdb | Test-name prefix, keep the raw per-run database, use a different design database |
+| --cov_tag, --keep_run_cov, --design_vdb | Test-name prefix, keep the raw per-run database, use a different design database (only with a single partition selected) |
 | --continue_on_illegal_bin | See [Illegal bins](#illegal-bins) |
 | --riscv_timeout, --keep_traces | +TIMEOUT for riscv-tests (default 10000); keep the trace logs of passing tests |
 
@@ -109,7 +115,8 @@ It works in sim/run_dii:
   invocation.
 - The RVFI and trace logs of every test are archived in **results.tar.gz**.
 - The coverage of this invocation is recorded into cov_temp/ and merged by
-  urg into **cov_kudu_cheriot.vdb** or **cov_kudu_rv32.vdb**. The first
+  urg into **cov_kudu_p1.vdb** (default), **cov_kudu_p0.vdb** (--rv32) or
+  **cov_kudu_rv32.vdb** (--build rv32). The first
   time, the design database (simv.vdb or simv32.vdb) is the merge base;
   after that, the existing database is, so **each invocation adds to the
   accumulated scores**.
@@ -121,7 +128,7 @@ It works in sim/run_dii:
 | --rv32 | Run with +PMODE=0 on the CHERIoT build (RV32 compatibility mode) |
 | --compile | Run vcscomp -dii -nowave -cov first; otherwise reuse the existing simv |
 | --cov_dir &lt;base&gt; | Database basename (default cov_kudu) |
-| --cov_report | Write an urg report to urgReport_cheriot or urgReport_rv32 |
+| --cov_report | Write an urg report to urgReport_p1, urgReport_p0 or urgReport_rv32 |
 | --cov_tag, --keep_run_cov, --design_vdb, --no_cov, --continue_on_illegal_bin | As for run_cov_regression.py |
 
 A failing test does not stop the sweep: the remaining ELFs still run, the
@@ -146,8 +153,8 @@ Both scripts can write the report with --cov_report. To report or merge
 by hand:
 
 ```
-urg -full64 -dir cov_kudu_cheriot.vdb -report urgReport_cheriot
-urg -full64 -dir a.vdb -dir b.vdb -dbname merged.vdb    # same build only
+urg -full64 -dir cov_kudu_p1.vdb -report urgReport_p1
+urg -full64 -dir a_p1.vdb -dir b_p1.vdb -dbname merged_p1.vdb    # same partition only
 ```
 
 Open urgReport_*/dashboard.html in a browser, or browse the database in

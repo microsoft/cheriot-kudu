@@ -494,9 +494,10 @@ module kudu_fcov_isa
     return 1'b1;
   endfunction
 
-  function automatic bit instruction_available(isa_instr_e instruction);
-    return instruction_mode(instruction, 0) ||
-           (kudu_top.CHERIoTEn && instruction_mode(instruction, 1));
+  // Saved operating modes whose goals a database of run mode fm scores: RV32
+  // runs score mode 0, CHERIoT runs mode 1, pmode-switching runs both.
+  function automatic bit mode_goal(fcov_mode_e fm, bit mode);
+    return fm == FCOV_SWITCH || ((fm == FCOV_CHERI) == mode);
   endfunction
 
   // An issue-side CJALR fault (tag/seal/execute) still reads CS1: the issuer only
@@ -529,29 +530,32 @@ module kudu_fcov_isa
            (second || instruction != ISA_CSCRRW || t.rvfi.rs1_addr != 0);
   endfunction
 
-  function automatic bit source_register_goal(isa_instr_e instruction, bit second,
-                                              int unsigned address);
-    return source_register(instruction, 0, second, address) ||
-           (kudu_top.CHERIoTEn && source_register(instruction, 1, second, address));
+  function automatic bit source_register_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                              bit second, int unsigned address);
+    return (mode_goal(fm, 0) && source_register(instruction, 0, second, address)) ||
+           (mode_goal(fm, 1) && source_register(instruction, 1, second, address));
   endfunction
 
-  function automatic bit integer_source_goal(isa_instr_e instruction, bit second);
+  function automatic bit integer_source_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                             bit second);
     return uses_source(instruction, second) &&
-           ((instruction_mode(instruction, 0) && !capability_source(instruction, 0, second)) ||
-            (kudu_top.CHERIoTEn && instruction_mode(instruction, 1) &&
+           ((mode_goal(fm, 0) && instruction_mode(instruction, 0) &&
+             !capability_source(instruction, 0, second)) ||
+            (mode_goal(fm, 1) && instruction_mode(instruction, 1) &&
              !capability_source(instruction, 1, second)));
   endfunction
 
-  function automatic bit integer_register_goal(isa_instr_e instruction, bit second,
-                                                int unsigned address);
-    return (source_register(instruction, 0, second, address) &&
+  function automatic bit integer_register_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                               bit second, int unsigned address);
+    return (mode_goal(fm, 0) && source_register(instruction, 0, second, address) &&
             !capability_source(instruction, 0, second)) ||
-           (kudu_top.CHERIoTEn && source_register(instruction, 1, second, address) &&
+           (mode_goal(fm, 1) && source_register(instruction, 1, second, address) &&
             !capability_source(instruction, 1, second));
   endfunction
 
-  function automatic bit capability_source_goal(isa_instr_e instruction, bit second);
-    return kudu_top.CHERIoTEn && instruction_mode(instruction, 1) &&
+  function automatic bit capability_source_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                                bit second);
+    return mode_goal(fm, 1) && instruction_mode(instruction, 1) &&
            capability_source(instruction, 1, second);
   endfunction
 
@@ -580,10 +584,10 @@ module kudu_fcov_isa
     CF_TAG, CF_RESERVED, CF_CPERMS, CF_OTYPE, CF_CEXP, CF_BASE, CF_TOP
   } capability_field_e;
 
-  function automatic bit destination_field_goal(isa_instr_e instruction,
+  function automatic bit destination_field_goal(fcov_mode_e fm, isa_instr_e instruction,
                                                  capability_field_e field_id,
                                                  int unsigned value);
-    if (!kudu_top.CHERIoTEn || !capability_destination(instruction, 1)) return 1'b0;
+    if (!mode_goal(fm, 1) || !capability_destination(instruction, 1)) return 1'b0;
     if (field_id == CF_TAG && instruction inside {ISA_CCLEARTAG, ISA_CSETHIGH})
       return value == 0;
     if (field_id == CF_OTYPE) begin
@@ -610,13 +614,14 @@ module kudu_fcov_isa
     return value == 2 * midpoint - 1 ? 6 : 5;
   endfunction
 
-  function automatic bit source_destination_goal(isa_instr_e instruction, bit second,
+  function automatic bit source_destination_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                                  bit second,
                                                   capability_field_e field_id,
                                                   int unsigned source_value,
                                                   int unsigned destination_value);
     bit transforms_cs1, copies_field;
-    if (!capability_source_goal(instruction, second) ||
-        !destination_field_goal(instruction, field_id, destination_value)) return 1'b0;
+    if (!capability_source_goal(fm, instruction, second) ||
+        !destination_field_goal(fm, instruction, field_id, destination_value)) return 1'b0;
     transforms_cs1 = instruction inside {
       ISA_CSETBOUNDS, ISA_CSETBOUNDSEX, ISA_CSETBOUNDSRNDN, ISA_CSETBOUNDSIMM,
       ISA_CSEAL, ISA_CUNSEAL, ISA_CANDPERM, ISA_CSETADDR, ISA_CINCADDR,
@@ -780,19 +785,20 @@ module kudu_fcov_isa
     endcase
   endfunction
 
+  function automatic bit immediate_mode_goal(fcov_mode_e fm, isa_instr_e instruction,
+                                             immediate_class_e value);
+    return (mode_goal(fm, 0) && immediate_goal(instruction, 0, value)) ||
+           (mode_goal(fm, 1) && immediate_goal(instruction, 1, value));
+  endfunction
+
   // ==========================================================================
   // FC_ISA_INSTR - architectural instruction coverage
   // ==========================================================================
-  covergroup cg_isa_instr with function sample(instr_trace_t t, bit cheri_mode,
+  covergroup cg_isa_instr(fcov_mode_e fmode) with function sample(instr_trace_t t, bit cheri_mode,
                                               bit cheri_active);
     option.per_instance = 1;
     option.name         = "FC_ISA_INSTR";
 
-    // Use the instruction's saved mode, not the live pin at retirement.
-    cp_cheri_active: coverpoint cheri_active {
-      option.weight = 0;
-      bins mode[] = {[0:kudu_top.CHERIoTEn]};
-    }
 
     // ======================================================================
     // 6.1 RV32I base
@@ -805,6 +811,9 @@ module kudu_fcov_isa
       wildcard bins lui    = {32'b?????????????????????????0110111};
       wildcard bins auipc  = {32'b?????????????????????????0010111}
                              iff (!t.ir_dec.cheri_op.auipcc);
+      // CHERIoT mode decodes this encoding as AUIPCC (cp_cheriot_u_type).
+      ignore_bins rv32_only = cp_rv32i_u_type with
+        (fmode == FCOV_CHERI && item[6:0] == 7'b0010111);
     }
     cp_rv32i_uj_type: coverpoint t.rvfi.insn iff (!t.rvfi.intr) {
       wildcard bins jal    = {32'b?????????????????????????1101111};
@@ -958,6 +967,8 @@ module kudu_fcov_isa
       bins c_addi4spn = {[16'h0000:16'h1fff]}
         with (item[1:0] == 2'b00 && item[12:5] != 0)
         iff (!t.ir_dec.cheri_op.cincaddrimm);
+      // CHERIoT mode decodes every c.addi4spn as CIncAddrImm (cp_cheriot_ciw_type).
+      ignore_bins rv32_only = cp_rv32c_ciw_type with (fmode == FCOV_CHERI);
     }
     cp_rv32c_cl_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) {
       wildcard bins c_lw       = {16'b010???????????00};
@@ -974,6 +985,10 @@ module kudu_fcov_isa
       bins c_addi16sp = {[16'h6000:16'h7fff]}
         with (item[1:0] == 2'b01 && item[11:7] == 2 && {item[12], item[6:2]} != 0)
         iff (!t.ir_dec.cheri_op.cincaddrimm);
+      // CHERIoT mode decodes every c.addi16sp as CIncAddrImm (cp_cheriot_ci_type);
+      // the value set matches c_addi16sp exactly, so the whole bin is removed.
+      ignore_bins rv32_only = cp_rv32c_ci_type with (fmode == FCOV_CHERI &&
+        item[15:13] == 3'b011 && item[1:0] == 2'b01 && item[11:7] == 2 && {item[12], item[6:2]} != 0);
       bins c_lui = {[16'h6000:16'h7fff]}
         with (item[1:0] == 2'b01 && item[11:7] != 0 && item[11:7] != 2 &&
               {item[12], item[6:2]} != 0);
@@ -1024,11 +1039,11 @@ module kudu_fcov_isa
     // mode switch cannot reinterpret or suppress a queued instruction.
     // ======================================================================
     cp_cscrrw: coverpoint t.rvfi.insn iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cscrrw with (fmode == FCOV_RV32);
       wildcard bins hit = {32'b0000001??????????000?????1011011};
     }
     cp_cheriot_r_type: coverpoint t.rvfi.insn iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_r_type with (fmode == FCOV_RV32);
       wildcard bins csetbounds     = {32'b0001000??????????000?????1011011};
       wildcard bins csetboundsex   = {32'b0001001??????????000?????1011011};
       wildcard bins csetboundsrndn = {32'b0001010??????????000?????1011011};
@@ -1055,30 +1070,35 @@ module kudu_fcov_isa
       wildcard bins cmove         = {32'b111111101010?????000?????1011011};
       wildcard bins ccleartag     = {32'b111111101011?????000?????1011011};
     }
-    cp_cheriot_i_type: coverpoint t.rvfi.insn iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      wildcard bins csetboundsimm = {32'b?????????????????010?????1011011};
-      wildcard bins cincaddrimm   = {32'b?????????????????001?????1011011};
-      wildcard bins clc           = {32'b?????????????????011?????0000011};
+    // The I/S/U-type points sample {funct3, opcode} with value bins: VCS does
+    // not apply a runtime "with (fmode ...)" ignore to wildcard bins.
+    cp_cheriot_i_type: coverpoint {t.rvfi.insn[14:12], t.rvfi.insn[6:0]}
+        iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
+      ignore_bins cheri_only = cp_cheriot_i_type with (fmode == FCOV_RV32);
+      bins csetboundsimm = {10'b010_1011011};
+      bins cincaddrimm   = {10'b001_1011011};
+      bins clc           = {10'b011_0000011};
     }
-    cp_cheriot_s_type: coverpoint t.rvfi.insn iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      wildcard bins csc = {32'b?????????????????011?????0100011};
+    cp_cheriot_s_type: coverpoint {t.rvfi.insn[14:12], t.rvfi.insn[6:0]}
+        iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
+      ignore_bins cheri_only = cp_cheriot_s_type with (fmode == FCOV_RV32);
+      bins csc = {10'b011_0100011};
     }
-    cp_cheriot_u_type: coverpoint t.rvfi.insn iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      wildcard bins auipcc = {32'b?????????????????????????0010111};
-      wildcard bins auicgp = {32'b?????????????????????????1111011};
+    cp_cheriot_u_type: coverpoint {t.rvfi.insn[14:12], t.rvfi.insn[6:0]}
+        iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
+      ignore_bins cheri_only = cp_cheriot_u_type with (fmode == FCOV_RV32);
+      bins auipcc = cp_cheriot_u_type with (item[6:0] == 7'b0010111);
+      bins auicgp = cp_cheriot_u_type with (item[6:0] == 7'b1111011);
     }
     cp_cheriot_ciw_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
                               (t.rvfi.insn[1:0] != 2'b11)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_ciw_type with (fmode == FCOV_RV32);
       bins c_incaddr4cspn = {[16'h0000:16'h1fff]}
         with (item[1:0] == 2'b00 && item[12:5] != 0);
     }
     cp_cheriot_ci_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
                              (t.rvfi.insn[1:0] != 2'b11)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_ci_type with (fmode == FCOV_RV32);
       bins c_incaddr16csp = {[16'h6000:16'h7fff]}
         with (item[1:0] == 2'b01 && item[11:7] == 2 && {item[12], item[6:2]} != 0);
       bins c_clcsp = {[16'h6000:16'h7fff]}
@@ -1086,96 +1106,18 @@ module kudu_fcov_isa
     }
     cp_cheriot_cl_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
                              (t.rvfi.insn[1:0] != 2'b11)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_cl_type with (fmode == FCOV_RV32);
       wildcard bins c_clc = {16'b011???????????00};
     }
     cp_cheriot_cs_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
                              (t.rvfi.insn[1:0] != 2'b11)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_cs_type with (fmode == FCOV_RV32);
       wildcard bins c_csc = {16'b111???????????00};
     }
     cp_cheriot_css_type: coverpoint t.rvfi.insn[15:0] iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
                               (t.rvfi.insn[1:0] != 2'b11)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheriot_css_type with (fmode == FCOV_RV32);
       wildcard bins c_cscsp = {16'b111???????????10};
-    }
-
-    // Cross every instruction encoding with its saved operating mode.
-    // Ignore impossible aliases statically; iff alone does not remove goals.
-    x_rv32i_u_type_pmode: cross cp_rv32i_u_type, cp_cheri_active iff (!t.rvfi.intr) {
-      ignore_bins cheri_alias = binsof(cp_rv32i_u_type.auipc) &&
-                                binsof(cp_cheri_active) intersect {1};
-    }
-    x_rv32i_uj_type_pmode: cross cp_rv32i_uj_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32i_sb_type_pmode: cross cp_rv32i_sb_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32i_s_type_pmode: cross cp_rv32i_s_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32i_i_type_pmode: cross cp_rv32i_i_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32i_r_type_pmode: cross cp_rv32i_r_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32i_csr_pmode: cross cp_rv32i_csr, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32m_r_type_pmode: cross cp_rv32m_r_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32a_r_type_pmode: cross cp_rv32a_r_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32b_r_type_pmode: cross cp_rv32b_r_type, cp_cheri_active iff (!t.rvfi.intr) ;
-    x_rv32b_i_type_pmode: cross cp_rv32b_i_type, cp_cheri_active iff (!t.rvfi.intr) ;
-
-    x_rv32c_ciw_type_pmode: cross cp_rv32c_ciw_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) {
-      ignore_bins cheri_alias = binsof(cp_cheri_active) intersect {1};
-    }
-    x_rv32c_cl_type_pmode: cross cp_rv32c_cl_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_cs_type_pmode: cross cp_rv32c_cs_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_ci_type_pmode: cross cp_rv32c_ci_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) {
-      ignore_bins cheri_alias = binsof(cp_rv32c_ci_type.c_addi16sp) &&
-                                binsof(cp_cheri_active) intersect {1};
-    }
-    x_rv32c_cb_type_pmode: cross cp_rv32c_cb_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_ca_type_pmode: cross cp_rv32c_ca_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_cj_type_pmode: cross cp_rv32c_cj_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_cr_type_pmode: cross cp_rv32c_cr_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-    x_rv32c_css_type_pmode: cross cp_rv32c_css_type, cp_cheri_active iff (!t.rvfi.intr && t.rvfi.insn[1:0] != 2'b11) ;
-
-    x_cscrrw_pmode: cross cp_cscrrw, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_r_type_pmode: cross cp_cheriot_r_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_i_type_pmode: cross cp_cheriot_i_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_s_type_pmode: cross cp_cheriot_s_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_u_type_pmode: cross cp_cheriot_u_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_ciw_type_pmode: cross cp_cheriot_ciw_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
-             t.rvfi.insn[1:0] != 2'b11) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_ci_type_pmode: cross cp_cheriot_ci_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
-             t.rvfi.insn[1:0] != 2'b11) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_cl_type_pmode: cross cp_cheriot_cl_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
-             t.rvfi.insn[1:0] != 2'b11) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_cs_type_pmode: cross cp_cheriot_cs_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
-             t.rvfi.insn[1:0] != 2'b11) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
-    }
-    x_cheriot_css_type_pmode: cross cp_cheriot_css_type, cp_cheri_active iff (!t.rvfi.intr && cheri_mode && has_legal_cheri_op(t.ir_dec) &&
-             t.rvfi.insn[1:0] != 2'b11) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
-      ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};
     }
 
     // ======================================================================
@@ -1188,6 +1130,8 @@ module kudu_fcov_isa
     cp_rd: coverpoint t.rvfi.rd_addr iff (|t.rvfi.rd_wdata || t.rvfi.rd_addr != 5'd0) {
       illegal_bins x0 = {5'd0};
       bins reg_[] = {[1:31]};
+      // x16-x31 do not exist in CHERI mode (RV32E).
+      ignore_bins rv32_only = cp_rd with (fmode == FCOV_CHERI && item >= 16);
     }
 
     // Value classes on the architectural operands: zero, all-ones, the sign
@@ -1196,7 +1140,7 @@ module kudu_fcov_isa
 
     // The capability tag on an architectural register write.
     cp_rd_tag: coverpoint t.rvfi.rd_wdata[$bits(t.rvfi.rd_wdata)-1] iff (cheri_mode) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_rd_tag with (fmode == FCOV_RV32);
       bins no_tag   = {1'b0};
       bins has_tag  = {1'b1};
     }
@@ -1223,7 +1167,7 @@ module kudu_fcov_isa
     }
     cp_mem_is_cap: coverpoint t.rvfi.mem_is_cap
       iff (cheri_mode && (|t.rvfi.mem_rmask || |t.rvfi.mem_wmask)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_mem_is_cap with (fmode == FCOV_RV32);
     }
     cp_mem_align:  coverpoint t.rvfi.mem_addr[1:0] iff (|t.rvfi.mem_rmask || |t.rvfi.mem_wmask) {
       bins a[] = {[0:3]};
@@ -1253,61 +1197,62 @@ module kudu_fcov_isa
     cp_trap: coverpoint t.rvfi.trap;
   endgroup
 
-  cg_isa_instr u_cg_isa_instr = new();
+  cg_isa_instr u_cg_isa_instr = new(fcov_mode(kudu_top.CHERIoTEn));
 
   // Operand axes follow the per-instruction cross approach used by Ibex.
   // Helper points have zero weight: only instruction-qualified crosses are goals.
-  covergroup cg_isa_operands with function sample(
+  covergroup cg_isa_operands(fcov_mode_e fmode) with function sample(
       instr_trace_t t, isa_instr_e instruction, bit mode, logic [31:0] immediate,
       mem_cap_t cs1, mem_cap_t cs2, mem_cap_t cd);
     option.per_instance = 1;
     option.name = "FC_ISA_OPERANDS";
 
+    // Every instruction legal in the run's mode is a goal: CHERIoT mode
+    // replaces AUIPC, C.ADDI4SPN and C.ADDI16SP and adds the CHERIoT set.
     cp_instruction: coverpoint instruction {
-      option.weight = 0;
       ignore_bins unknown = {ISA_UNKNOWN};
-    }
-    cp_pmode: coverpoint mode {
-      option.weight = 0;
-      bins mode[] = {[0:kudu_top.CHERIoTEn]};
+      ignore_bins cheri_only = cp_instruction with
+        (fmode == FCOV_RV32 && !instruction_mode(isa_instr_e'(item), 0));
+      ignore_bins rv32_only = cp_instruction with
+        (fmode == FCOV_CHERI && !instruction_mode(isa_instr_e'(item), 1));
     }
     cp_rs1_addr: coverpoint t.rvfi.rs1_addr iff (source_available(t, instruction, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins registers[] = {[0:31]};
     }
     cp_rs2_addr: coverpoint t.rvfi.rs2_addr iff (source_available(t, instruction, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins registers[] = {[0:31]};
     }
     cp_rs1_data: coverpoint operand_class(t.rvfi.rs1_rdata[31:0])
-        iff (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0)) { option.weight = 0; }
+        iff (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0)) { option.weight = 0; type_option.weight = 0; }
     cp_rs2_data: coverpoint operand_class(t.rvfi.rs2_rdata[31:0])
-        iff (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) { option.weight = 0; }
+        iff (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) { option.weight = 0; type_option.weight = 0; }
     cp_rs1_size: coverpoint operand_size(t.rvfi.rs1_rdata[31:0])
         iff (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins bits[] = {[0:32]};
     }
     cp_rs2_size: coverpoint operand_size(t.rvfi.rs2_rdata[31:0])
         iff (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins bits[] = {[0:32]};
     }
     cp_immediate: coverpoint immediate_class(instruction, immediate)
-        iff ((!t.rvfi.trap || t.is_ex) && immediate_kind(instruction) != IMM_NONE) { option.weight = 0; }
+        iff ((!t.rvfi.trap || t.is_ex) && immediate_kind(instruction) != IMM_NONE) { option.weight = 0; type_option.weight = 0; }
 
     // RVFI stores reg2mcap() output, not the internal register capability layout.
     cp_cs1_tag: coverpoint cs1.valid iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins tag[] = {0, 1};
     }
     cp_cs1_reserved: coverpoint cs1.rsvd iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins value[] = {0, 1};
     }
     cp_cs1_cperms: coverpoint fcov_cperm_category(cs1.cperms)
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability = {PC_MEMORY};
       bins load_capability = {PC_LOAD};
       bins store_capability = {PC_STORE};
@@ -1316,17 +1261,17 @@ module kudu_fcov_isa
       bins sealing = {PC_SEAL};
     }
     cp_cs1_otype: coverpoint cs1.otype iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins unsealed = {0};
       bins sentry[] = {[1:5]};
       bins sealed[] = {[6:7]};
     }
     cp_cs1_cexp: coverpoint cs1.cexp iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins exponent[] = {[0:31]};
     }
     cp_cs1_base: coverpoint cs1.base9 iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins zero = {0};
       bins one = {1};
       bins low = {[2:254]};
@@ -1335,7 +1280,7 @@ module kudu_fcov_isa
       bins maximum = {511};
     }
     cp_cs1_top: coverpoint cs1.top8 iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins zero = {0};
       bins one = {1};
       bins low = {[2:126]};
@@ -1344,16 +1289,16 @@ module kudu_fcov_isa
       bins maximum = {255};
     }
     cp_cs2_tag: coverpoint cs2.valid iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins tag[] = {0, 1};
     }
     cp_cs2_reserved: coverpoint cs2.rsvd iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins value[] = {0, 1};
     }
     cp_cs2_cperms: coverpoint fcov_cperm_category(cs2.cperms)
         iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability = {PC_MEMORY};
       bins load_capability = {PC_LOAD};
       bins store_capability = {PC_STORE};
@@ -1362,17 +1307,17 @@ module kudu_fcov_isa
       bins sealing = {PC_SEAL};
     }
     cp_cs2_otype: coverpoint cs2.otype iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins unsealed = {0};
       bins sentry[] = {[1:5]};
       bins sealed[] = {[6:7]};
     }
     cp_cs2_cexp: coverpoint cs2.cexp iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins exponent[] = {[0:31]};
     }
     cp_cs2_base: coverpoint cs2.base9 iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins zero = {0};
       bins one = {1};
       bins low = {[2:254]};
@@ -1381,7 +1326,7 @@ module kudu_fcov_isa
       bins maximum = {511};
     }
     cp_cs2_top: coverpoint cs2.top8 iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins zero = {0};
       bins one = {1};
       bins low = {[2:126]};
@@ -1391,13 +1336,8 @@ module kudu_fcov_isa
     }
 
     cp_cd_tag: coverpoint cd.valid iff (destination_available(t, instruction, mode)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins tag[] = {0, 1};
-    }
-
-    x_instruction_pmode: cross cp_instruction, cp_pmode {
-      ignore_bins unused = x_instruction_pmode with
-        (!instruction_mode(isa_instr_e'(cp_instruction), cp_pmode));
     }
 
     // BEGIN GENERATED FAMILY CROSSES
@@ -1406,7 +1346,7 @@ module kudu_fcov_isa
 
     cp_cs1_access_permissions: coverpoint fcov_cperm_profile(cs1.cperms, 6'b001111)
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability[] = {[24:31]};
       bins load_capability[] = {[20:23]};
       bins store_capability = {16};
@@ -1417,7 +1357,7 @@ module kudu_fcov_isa
 
     cp_cs1_target_permissions: coverpoint fcov_cperm_profile(cs1.cperms, 6'b010000)
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability = {24};
       bins load_capability = {20};
       bins store_capability = {16};
@@ -1428,7 +1368,7 @@ module kudu_fcov_isa
 
     cp_cs2_sealing_permissions: coverpoint fcov_cperm_profile(cs2.cperms, 6'b100000)
         iff (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability = {24};
       bins load_capability = {20};
       bins store_capability = {16};
@@ -1439,7 +1379,7 @@ module kudu_fcov_isa
 
     cp_cs1_permission_bits: coverpoint expand_perms(cs1.cperms)
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction == ISA_CGETPERM) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       wildcard bins global_0 = {12'b???????????0};
       wildcard bins global_1 = {12'b???????????1};
       wildcard bins load_global_0 = {12'b??????????0?};
@@ -1468,7 +1408,7 @@ module kudu_fcov_isa
 
     cp_cs1_mask_permissions: coverpoint {expand_perms(cs1.cperms), t.rvfi.rs2_rdata[PERMS_W-1:0]}
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1) && instruction == ISA_CANDPERM) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       wildcard bins global_00 = {24'b???????????0???????????0};
       wildcard bins global_01 = {24'b???????????0???????????1};
       wildcard bins global_10 = {24'b???????????1???????????0};
@@ -1521,7 +1461,7 @@ module kudu_fcov_isa
 
     cp_permission_relation: coverpoint fcov_permission_relation(expand_perms(cs1.cperms), expand_perms(cs2.cperms))
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CTESTSUB, ISA_CSETEQX}) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins equal = {PR_EQUAL};
       bins cs2_subset = {PR_CS2_SUBSET};
       bins cs1_subset = {PR_CS1_SUBSET};
@@ -1530,7 +1470,7 @@ module kudu_fcov_isa
 
     cp_store_permissions: coverpoint fcov_store_permissions(cs1.cperms, cs2.cperms)
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CSC, ISA_C_CSC, ISA_C_CSCSP}) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins no_store_or_capability[] = {0, 1};
       bins capability_no_store[] = {4, 5};
       bins data_store_only[] = {8, 9};
@@ -1540,7 +1480,7 @@ module kudu_fcov_isa
 
     cp_unseal_global: coverpoint {cs1.cperms[5], cs2.cperms[5]}
         iff (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction == ISA_CUNSEAL) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins global_pair[] = {[0:3]};
     }
 
@@ -1550,7 +1490,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_arithmetic_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -1558,14 +1498,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_arithmetic_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_arithmetic_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_arithmetic_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -1573,38 +1513,38 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_arithmetic_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_arithmetic_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_arithmetic_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_arithmetic_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_arithmetic_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_arithmetic_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_ARITHMETIC && (!t.rvfi.trap || t.is_ex)) {
       ignore_bins unused = x_arithmetic_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_arithmetic_rs1_immediate: cross cp_instruction, cp_rs1_data, cp_immediate
         iff (operand_family(instruction) == OF_ARITHMETIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_arithmetic_rs1_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ARITHMETIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     // MULDIV: only actual source/destination roles contribute goals.
@@ -1613,7 +1553,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_muldiv_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -1621,14 +1561,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_muldiv_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_muldiv_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_muldiv_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -1636,23 +1576,23 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_muldiv_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_muldiv_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_muldiv_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_muldiv_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_MULDIV && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_muldiv_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MULDIV ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     // BITMANIP: only actual source/destination roles contribute goals.
@@ -1661,7 +1601,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_bitmanip_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -1669,14 +1609,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_bitmanip_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_bitmanip_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_bitmanip_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -1684,38 +1624,38 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_bitmanip_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_bitmanip_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_bitmanip_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_bitmanip_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_bitmanip_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_bitmanip_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_BITMANIP && (!t.rvfi.trap || t.is_ex)) {
       ignore_bins unused = x_bitmanip_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_bitmanip_rs1_immediate: cross cp_instruction, cp_rs1_data, cp_immediate
         iff (operand_family(instruction) == OF_BITMANIP && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_bitmanip_rs1_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_BITMANIP ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     // CONTROL: only actual source/destination roles contribute goals.
@@ -1724,7 +1664,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_control_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -1732,14 +1672,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_control_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_control_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -1747,133 +1687,133 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_control_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_control_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_control_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_control_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_control_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_control_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_CONTROL && (!t.rvfi.trap || t.is_ex)) {
       ignore_bins unused = x_control_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_control_rs1_immediate: cross cp_instruction, cp_rs1_data, cp_immediate
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_control_rs1_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_control_rs2_immediate: cross cp_instruction, cp_rs2_data, cp_immediate
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_control_rs2_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_control_cs1_address: cross cp_instruction, cp_rs1_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_address with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_address with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          !source_register(isa_instr_e'(cp_instruction), 1, 0, cp_rs1_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          (cp_rs1_addr == 0 && cp_cs1_tag != 0));
     }
 
     x_control_cs1_cd_tag: cross cp_instruction, cp_cs1_tag, cp_cd_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && destination_available(t, instruction, mode)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_cd_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_cd_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !source_destination_goal(isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !source_destination_goal(fmode, isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins untagged_link = binsof(cp_cd_tag) intersect {0};
     }
 
     x_control_cs1_reserved: cross cp_instruction, cp_cs1_reserved, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_control_cs1_cperms: cross cp_instruction, cp_cs1_cperms, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_cs1_otype: cross cp_instruction, cp_cs1_otype, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_cs1_cexp: cross cp_instruction, cp_cs1_cexp, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_control_cs1_base: cross cp_instruction, cp_cs1_base, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_cs1_top: cross cp_instruction, cp_cs1_top, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cs1_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cs1_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_cd_no_cs1_tag: cross cp_instruction, cp_cd_tag
         iff (operand_family(instruction) == OF_CONTROL && (destination_available(t, instruction, mode) && !source_available(t, instruction, 0))) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_cd_no_cs1_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_cd_no_cs1_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
-         !destination_field_goal(isa_instr_e'(cp_instruction), CF_TAG, cp_cd_tag) ||
+         !destination_field_goal(fmode, isa_instr_e'(cp_instruction), CF_TAG, cp_cd_tag) ||
          (uses_source(isa_instr_e'(cp_instruction), 0) && isa_instr_e'(cp_instruction) != ISA_CSCRRW));
       illegal_bins untagged_link = binsof(cp_cd_tag) intersect {0};
     }
@@ -1884,7 +1824,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_memory_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -1892,14 +1832,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_memory_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_memory_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -1907,277 +1847,277 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_memory_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_memory_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_memory_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_memory_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_memory_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_memory_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_MEMORY && (!t.rvfi.trap || t.is_ex)) {
       ignore_bins unused = x_memory_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_memory_rs1_immediate: cross cp_instruction, cp_rs1_data, cp_immediate
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_memory_rs1_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_memory_rs2_immediate: cross cp_instruction, cp_rs2_data, cp_immediate
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_memory_rs2_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     x_memory_cs1_address: cross cp_instruction, cp_rs1_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_address with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_address with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          !source_register(isa_instr_e'(cp_instruction), 1, 0, cp_rs1_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          (cp_rs1_addr == 0 && cp_cs1_tag != 0));
     }
 
     x_memory_cs1_reserved: cross cp_instruction, cp_cs1_reserved, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_cperms: cross cp_instruction, cp_cs1_cperms, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_otype: cross cp_instruction, cp_cs1_otype, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_cexp: cross cp_instruction, cp_cs1_cexp, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_base: cross cp_instruction, cp_cs1_base, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_top: cross cp_instruction, cp_cs1_top, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_tag: cross cp_instruction, cp_cs1_tag, cp_rs2_data
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_tag_size: cross cp_instruction, cp_cs1_tag, cp_rs2_size
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_tag_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_tag_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_reserved: cross cp_instruction, cp_cs1_reserved, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_rs2_reserved_size: cross cp_instruction, cp_cs1_reserved, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_reserved_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_reserved_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_rs2_cperms: cross cp_instruction, cp_cs1_cperms, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_cperms_size: cross cp_instruction, cp_cs1_cperms, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_cperms_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_cperms_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_otype: cross cp_instruction, cp_cs1_otype, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_otype_size: cross cp_instruction, cp_cs1_otype, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_otype_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_otype_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_cexp: cross cp_instruction, cp_cs1_cexp, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_rs2_cexp_size: cross cp_instruction, cp_cs1_cexp, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_cexp_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_cexp_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_memory_cs1_rs2_base: cross cp_instruction, cp_cs1_base, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_base_size: cross cp_instruction, cp_cs1_base, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_base_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_base_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_top: cross cp_instruction, cp_cs1_top, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_cs1_rs2_top_size: cross cp_instruction, cp_cs1_top, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_cs1_rs2_top_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_cs1_rs2_top_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     // ATOMIC: only actual source/destination roles contribute goals.
@@ -2186,7 +2126,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_atomic_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -2194,14 +2134,14 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_atomic_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_atomic_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO));
     }
 
@@ -2209,254 +2149,254 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_atomic_rs2_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_atomic_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && source_available(t, instruction, 1))) {
       ignore_bins unused = x_atomic_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr));
     }
 
     x_atomic_source_data: cross cp_instruction, cp_rs1_data, cp_rs2_data
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1))) {
       ignore_bins unused = x_atomic_source_data with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1));
     }
 
     x_atomic_cs1_address: cross cp_instruction, cp_rs1_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_address with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_address with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          !source_register(isa_instr_e'(cp_instruction), 1, 0, cp_rs1_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          (cp_rs1_addr == 0 && cp_cs1_tag != 0));
     }
 
     x_atomic_cs1_reserved: cross cp_instruction, cp_cs1_reserved, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_cperms: cross cp_instruction, cp_cs1_cperms, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_otype: cross cp_instruction, cp_cs1_otype, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_cexp: cross cp_instruction, cp_cs1_cexp, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_base: cross cp_instruction, cp_cs1_base, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_top: cross cp_instruction, cp_cs1_top, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_tag: cross cp_instruction, cp_cs1_tag, cp_rs2_data
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_tag_size: cross cp_instruction, cp_cs1_tag, cp_rs2_size
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_tag_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_tag_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_reserved: cross cp_instruction, cp_cs1_reserved, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_rs2_reserved_size: cross cp_instruction, cp_cs1_reserved, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_reserved_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_reserved_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_rs2_cperms: cross cp_instruction, cp_cs1_cperms, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_cperms_size: cross cp_instruction, cp_cs1_cperms, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_cperms_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_cperms_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_otype: cross cp_instruction, cp_cs1_otype, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_otype_size: cross cp_instruction, cp_cs1_otype, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_otype_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_otype_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_cexp: cross cp_instruction, cp_cs1_cexp, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_rs2_cexp_size: cross cp_instruction, cp_cs1_cexp, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_cexp_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_cexp_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_atomic_cs1_rs2_base: cross cp_instruction, cp_cs1_base, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_base_size: cross cp_instruction, cp_cs1_base, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_base_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_base_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_top: cross cp_instruction, cp_cs1_top, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_cs1_rs2_top_size: cross cp_instruction, cp_cs1_top, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_cs1_rs2_top_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_cs1_rs2_top_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     // SYSTEM: only actual source/destination roles contribute goals.
@@ -2465,7 +2405,7 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_SYSTEM && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_system_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_SYSTEM ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
@@ -2473,511 +2413,511 @@ module kudu_fcov_isa
         iff (operand_family(instruction) == OF_SYSTEM && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
       ignore_bins unused = x_system_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_SYSTEM ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_system_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_SYSTEM && (!t.rvfi.trap || t.is_ex)) {
       ignore_bins unused = x_system_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_SYSTEM ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)));
     }
 
     // CHERI: only actual source/destination roles contribute goals.
 
     x_cheri_rs1: cross cp_instruction, cp_rs1_addr, cp_rs1_data
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_rs1 with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_rs1 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
          (cp_rs1_addr == 0 && cp_rs1_data != OP_ZERO));
     }
 
     x_cheri_rs1_size: cross cp_instruction, cp_rs1_size
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && !capability_source(instruction, mode, 0))) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_rs1_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_rs1_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 0));
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_rs2: cross cp_instruction, cp_rs2_addr, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_rs2 with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_rs2 with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !integer_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !integer_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
          (cp_rs2_addr == 0 && cp_rs2_data != OP_ZERO) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_source_addresses: cross cp_instruction, cp_rs1_addr, cp_rs2_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && source_available(t, instruction, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_source_addresses with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_source_addresses with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
-         !source_register_goal(isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 0, cp_rs1_addr) ||
+         !source_register_goal(fmode, isa_instr_e'(cp_instruction), 1, cp_rs2_addr) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          (cp_rs1_addr == 0 && cp_cs1_tag != 0));
     }
 
     x_cheri_immediate: cross cp_instruction, cp_immediate, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (!t.rvfi.trap || t.is_ex) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_immediate with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_pcc_immediate: cross cp_instruction, cp_immediate
         iff (operand_family(instruction) == OF_CHERI && (!t.rvfi.trap || t.is_ex)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_pcc_immediate with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_pcc_immediate with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !(immediate_goal(isa_instr_e'(cp_instruction), 0, immediate_class_e'(cp_immediate)) || (kudu_top.CHERIoTEn && immediate_goal(isa_instr_e'(cp_instruction), 1, immediate_class_e'(cp_immediate)))) ||
+         !immediate_mode_goal(fmode, isa_instr_e'(cp_instruction), immediate_class_e'(cp_immediate)) ||
          isa_instr_e'(cp_instruction) != ISA_AUIPCC);
     }
 
     x_cheri_cs1_address: cross cp_instruction, cp_rs1_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_address with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_address with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          !source_register(isa_instr_e'(cp_instruction), 1, 0, cp_rs1_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
          (cp_rs1_addr == 0 && cp_cs1_tag != 0));
     }
 
     x_cheri_cs1_cd_tag: cross cp_instruction, cp_cs1_tag, cp_cd_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && destination_available(t, instruction, mode)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cd_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cd_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !source_destination_goal(isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !source_destination_goal(fmode, isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_reserved: cross cp_instruction, cp_cs1_reserved, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_cperms: cross cp_instruction, cp_cs1_cperms, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_otype: cross cp_instruction, cp_cs1_otype, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_cexp: cross cp_instruction, cp_cs1_cexp, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_base: cross cp_instruction, cp_cs1_base, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_top: cross cp_instruction, cp_cs1_top, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs2_address: cross cp_instruction, cp_rs2_addr, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs2_address with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs2_address with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          !source_register(isa_instr_e'(cp_instruction), 1, 1, cp_rs2_addr) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs2_cd_tag: cross cp_instruction, cp_cs2_tag, cp_cd_tag, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && destination_available(t, instruction, mode)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs2_cd_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs2_cd_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !source_destination_goal(isa_instr_e'(cp_instruction), 1, CF_TAG, cp_cs2_tag, cp_cd_tag) ||
-         !source_destination_goal(isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !source_destination_goal(fmode, isa_instr_e'(cp_instruction), 1, CF_TAG, cp_cs2_tag, cp_cd_tag) ||
+         !source_destination_goal(fmode, isa_instr_e'(cp_instruction), 0, CF_TAG, cp_cs1_tag, cp_cd_tag) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cd_no_cs1_tag: cross cp_instruction, cp_cd_tag
         iff (operand_family(instruction) == OF_CHERI && (destination_available(t, instruction, mode) && !source_available(t, instruction, 0))) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cd_no_cs1_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cd_no_cs1_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !destination_field_goal(isa_instr_e'(cp_instruction), CF_TAG, cp_cd_tag) ||
+         !destination_field_goal(fmode, isa_instr_e'(cp_instruction), CF_TAG, cp_cd_tag) ||
          (uses_source(isa_instr_e'(cp_instruction), 0) && isa_instr_e'(cp_instruction) != ISA_CSCRRW));
     }
 
     x_cheri_cs1_cs2_tag: cross cp_instruction, cp_cs1_tag, cp_cs2_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_cs2_reserved: cross cp_instruction, cp_cs1_reserved, cp_cs2_reserved, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_cs2_cperms: cross cp_instruction, cp_cs1_cperms, cp_cs2_cperms, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_cs2_otype: cross cp_instruction, cp_cs1_otype, cp_cs2_otype, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_cs2_cexp: cross cp_instruction, cp_cs1_cexp, cp_cs2_cexp, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_cs2_base: cross cp_instruction, cp_cs1_base, cp_cs2_base, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_cs2_top: cross cp_instruction, cp_cs1_top, cp_cs2_top, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_cs2_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_cs2_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_tag: cross cp_instruction, cp_cs1_tag, cp_rs2_data
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_tag with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_tag with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_tag_size: cross cp_instruction, cp_cs1_tag, cp_rs2_size
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_tag_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_tag_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_reserved: cross cp_instruction, cp_cs1_reserved, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_reserved with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_reserved with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_rs2_reserved_size: cross cp_instruction, cp_cs1_reserved, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_reserved_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_reserved_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_reserved = binsof(cp_cs1_reserved) intersect {1} &&
                                      binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_rs2_cperms: cross cp_instruction, cp_cs1_cperms, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_cperms with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_cperms with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_cperms_size: cross cp_instruction, cp_cs1_cperms, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_cperms_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_cperms_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_otype: cross cp_instruction, cp_cs1_otype, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_otype with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_otype with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_otype_size: cross cp_instruction, cp_cs1_otype, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_otype_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_otype_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_cexp: cross cp_instruction, cp_cs1_cexp, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_cexp with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_cexp with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_rs2_cexp_size: cross cp_instruction, cp_cs1_cexp, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_cexp_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_cexp_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
       illegal_bins tagged_above_max = binsof(cp_cs1_cexp) intersect {[1:6]} &&
                                       binsof(cp_cs1_tag) intersect {1};
     }
 
     x_cheri_cs1_rs2_base: cross cp_instruction, cp_cs1_base, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_base with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_base with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_base_size: cross cp_instruction, cp_cs1_base, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_base_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_base_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_top: cross cp_instruction, cp_cs1_top, cp_rs2_data, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_top with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_top with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_cs1_rs2_top_size: cross cp_instruction, cp_cs1_top, cp_rs2_size, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1)) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_cs1_rs2_top_size with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_cs1_rs2_top_size with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0) ||
-         !integer_source_goal(isa_instr_e'(cp_instruction), 1) ||
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0) ||
+         !integer_source_goal(fmode, isa_instr_e'(cp_instruction), 1) ||
          capability_source(isa_instr_e'(cp_instruction), 1, 1) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_memory_access_permissions: cross cp_instruction, cp_cs1_access_permissions, cp_cs1_tag
         iff (operand_family(instruction) == OF_MEMORY && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_memory_access_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_memory_access_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_MEMORY ||
          !(isa_instr_e'(cp_instruction) inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_atomic_access_permissions: cross cp_instruction, cp_cs1_access_permissions, cp_cs1_tag
         iff (operand_family(instruction) == OF_ATOMIC && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_atomic_access_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_atomic_access_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_ATOMIC ||
          !(isa_instr_e'(cp_instruction) inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_access_permissions: cross cp_instruction, cp_cs1_access_permissions, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_access_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_access_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_LB, ISA_LH, ISA_LW, ISA_LBU, ISA_LHU, ISA_SB, ISA_SH, ISA_SW, ISA_C_LW, ISA_C_SW, ISA_C_LWSP, ISA_C_SWSP, ISA_LR_W, ISA_SC_W, ISA_AMOSWAP, ISA_AMOADD, ISA_AMOXOR, ISA_AMOAND, ISA_AMOOR, ISA_AMOMIN, ISA_AMOMAX, ISA_AMOMINU, ISA_AMOMAXU, ISA_CLC, ISA_CSC, ISA_C_CLC, ISA_C_CLCSP, ISA_C_CSC, ISA_C_CSCSP}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_control_target_permissions: cross cp_instruction, cp_cs1_target_permissions, cp_cs1_tag
         iff (operand_family(instruction) == OF_CONTROL && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction inside {ISA_JALR, ISA_C_JR, ISA_C_JALR}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_control_target_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_control_target_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CONTROL ||
          !(isa_instr_e'(cp_instruction) inside {ISA_JALR, ISA_C_JR, ISA_C_JALR}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_sealing_permissions: cross cp_instruction, cp_cs2_sealing_permissions, cp_cs2_tag, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CSEAL, ISA_CUNSEAL}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_sealing_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_sealing_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CSEAL, ISA_CUNSEAL}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_permission_bits: cross cp_instruction, cp_cs1_permission_bits, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && instruction inside {ISA_CGETPERM}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_permission_bits with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_permission_bits with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CGETPERM}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_mask_permissions: cross cp_instruction, cp_cs1_mask_permissions, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && !capability_source(instruction, mode, 1) && instruction inside {ISA_CANDPERM}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_mask_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_mask_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CANDPERM}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_permission_relation: cross cp_instruction, cp_permission_relation, cp_cs2_tag, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CTESTSUB, ISA_CSETEQX}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_permission_relation with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_permission_relation with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CTESTSUB, ISA_CSETEQX}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_store_permissions: cross cp_instruction, cp_store_permissions, cp_cs2_tag, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CSC, ISA_C_CSC, ISA_C_CSCSP}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_store_permissions with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_store_permissions with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CSC, ISA_C_CSC, ISA_C_CSCSP}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     x_cheri_unseal_global: cross cp_instruction, cp_unseal_global, cp_cs2_tag, cp_cs1_tag
         iff (operand_family(instruction) == OF_CHERI && (source_available(t, instruction, 0) && capability_source(instruction, mode, 0) && source_available(t, instruction, 1) && capability_source(instruction, mode, 1) && instruction inside {ISA_CUNSEAL}) && source_available(t, instruction, 0) && capability_source(instruction, mode, 0)) {
-      option.weight = kudu_top.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cheri_unseal_global with (fmode == FCOV_RV32);
       ignore_bins unused = x_cheri_unseal_global with
         (operand_family(isa_instr_e'(cp_instruction)) != OF_CHERI ||
          !(isa_instr_e'(cp_instruction) inside {ISA_CUNSEAL}) ||
-         !capability_source_goal(isa_instr_e'(cp_instruction), 0));
+         !capability_source_goal(fmode, isa_instr_e'(cp_instruction), 0));
     }
 
     // END GENERATED FAMILY CROSSES
   endgroup
 
-  cg_isa_operands u_cg_isa_operands = new();
+  cg_isa_operands u_cg_isa_operands = new(fcov_mode(kudu_top.CHERIoTEn));
 
 
   // --------------------------------------------------------------------------

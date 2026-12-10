@@ -178,7 +178,7 @@ module kudu_fcov_context
       end
     end
 
-    covergroup cg_frontend @(posedge clk_i iff rst_ni);
+    covergroup cg_frontend(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
       option.per_instance = 1;
       option.name = "FC_MA_CONTEXT.frontend";
       cp_s0_rdata0: coverpoint s0_category_e'(s0_category[0]) {
@@ -211,7 +211,7 @@ module kudu_fcov_context
                               !binsof(cp_ir1) intersect {IR_EMPTY};
       }
     endgroup
-    cg_frontend u_cg_frontend = new();
+    cg_frontend u_cg_frontend = new(fcov_mode(CHERIoTEn));
 
     AssertS0Order: assert property (@(posedge clk_i) disable iff (!rst_ni)
       kudu_top.ir_stage_i.s0_rd_valid[1] |-> kudu_top.ir_stage_i.s0_rd_valid[0])
@@ -255,7 +255,7 @@ module kudu_fcov_context
     localparam string StageName = i == Alu0Wb ? "alu0_wb" : i == Alu1Wb ? "alu1_wb" :
       i == LsifDly ? "lsif_req_dly" : i == LsuReq ? "lsu_req" :
       i == MultEx2 ? "mult_ex2" : "mult_wb";
-    covergroup cg_execution @(posedge clk_i iff rst_ni);
+    covergroup cg_execution(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
       option.per_instance = 1;
       option.name = {"FC_MA_CONTEXT.", StageName};
       cp_ir0: coverpoint ir_context[0] {
@@ -274,6 +274,13 @@ module kudu_fcov_context
       }
       cp_special_event_value: coverpoint special_event { bins mask[] = {[0:31]}; }
       cp_ex_resident: coverpoint context_category_e'(ex_category[i]) {
+        // CHERI mode routes JALR to the mult pipeline and RV32 mode to the ALU
+        // pipelines (issuer.sv:339).
+        ignore_bins cheri_only = cp_ex_resident with (fmode == FCOV_RV32 &&
+            (context_category_e'(item) inside {C_LOAD_CAP, C_STORE_CAP, C_SCR, C_CHERI_INSPECT, C_CHERI_MODIFY} ||
+             (i inside {MultEx2, MultWb} && item == C_JALR)));
+        ignore_bins rv32_only = cp_ex_resident with (fmode == FCOV_CHERI &&
+            i inside {Alu0Wb, Alu1Wb} && item == C_JALR);
         bins category[] = {[C_ALU:C_ILLEGAL], EMPTY}
           with (ex_enabled(int'(item), i));
       }
@@ -293,7 +300,7 @@ module kudu_fcov_context
                                         (i == LsuReq && cp_ex_resident != EMPTY);
       }
     endgroup
-    cg_execution u_cg_execution = new();
+    cg_execution u_cg_execution = new(fcov_mode(CHERIoTEn));
 
     AssertExCategory: assert property (@(posedge clk_i) disable iff (!rst_ni)
       ex_enabled(int'(ex_category[i]), i))

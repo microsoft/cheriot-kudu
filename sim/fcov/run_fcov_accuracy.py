@@ -36,6 +36,9 @@ def bins(text, name, cross=False):
         fields = line.split()
         # Native covered-bin rows end in COUNT AT_LEAST TESTS NUM_TESTS;
         # uncovered rows have COUNT AT_LEAST with no test attribution.
+        # Ignored (mode-tagged) and illegal bins are not scored.
+        if fields and fields[-1] in ("Excluded", "Illegal"):
+            continue
         if not fields or not (fields[0].startswith(("auto[", "way_", "n_", "some_", "c_"))
                               or fields[0] in ("none", "few", "many", "all_",
                                               "untagged", "tagged_cap", "aligned", "sealing")):
@@ -73,8 +76,9 @@ def check(root):
                 (work, "replacement", bins(cache, "cp_repl")))
         require(bins(cache, "cp_update_valid") == {"n_0": 210, "n_1": 15},
                 (work, "update valid", bins(cache, "cp_update_valid")))
+        # n_2 (two matching lines) is cheri_only: ignored in the RV32 build.
         require(bins(cache, "cp_update_invalid") ==
-                {"n_0": 209, "n_1": 9, "n_2": 6, "n_4": 1},
+                {"n_0": 209, "n_1": 9, **({"n_2": 6} if hw else {}), "n_4": 1},
                 (work, "update invalid", bins(cache, "cp_update_invalid")))
         require(bins(top, "cp_tsmap_rdata") ==
                 {n: 2 * hw for n in ("none", "few", "many", "all_")},

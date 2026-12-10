@@ -3,9 +3,12 @@
 
 This is the coverage-collecting counterpart of ./run_mini_regression and
 ./run_riscv_tests: it runs the union of the tests those two scripts run and
-merges coverage separately into temp_cov_regression/cov_kudu_regr_rv32.vdb
-(CHERIoTEn=0) and cov_kudu_regr_cheriot.vdb (CHERIoTEn=1, both runtime modes
-together) in the same directory.
+merges coverage separately per operating mode into temp_cov_regression/:
+cov_kudu_regr_rv32.vdb (./simv32, CHERIoTEn=0), cov_kudu_regr_p0.vdb (./simv
+with +PMODE=0), cov_kudu_regr_p1.vdb (./simv with +PMODE=1) and, for tests run
+with +PMODE=2, cov_kudu_regr_p2.vdb. Functional coverage excludes the bins that
+are meaningless in each mode (see sim/fcov/README.md, "Per-mode coverage"), so
+the modes have different covergroup shapes and never share a database.
 
 Run it from sim/run, on the farm, so that the simulations can reach a licence:
 
@@ -17,7 +20,8 @@ and debug tests run on ./simv with +PMODE=1. --build selects all, cheriot or
 rv32. Every actual run invokes ./vcscomp -cov -nowave, building both simulators
 in a fresh build_<id>/ under --work_dir (default: temp_cov_regression).
 --list is read-only; --compile remains accepted but is no longer necessary.
-Each hardware build has its own raw and design database. RISC-V tests also
+Each partition has its own raw database and is merged with the design
+database of its hardware build. RISC-V tests also
 add +RISCV_TEST_SUITE to select the tohost monitor instead of UART termination.
 The ./run_mini_regression programs load their images from the checked-in
 mini_bin/; the directed CSR/dcache tests and the riscv-tests load theirs from
@@ -32,11 +36,12 @@ a failure message or missing verdict fails the run.
 After compilation and preflight succeed, coverage-enabled runs delete the
 selected hardware output databases before the first simulation. Only this
 invocation's data is merged with its matching design base. --cov_dir specifies
-a basename to which _rv32.vdb and _cheriot.vdb are appended (after removing an
-optional .vdb suffix). Reset targets must be real VCS databases inside sim/,
+a basename to which _rv32.vdb, _p0.vdb, _p1.vdb or _p2.vdb is appended (after
+removing an optional .vdb suffix). Reset targets must be real VCS databases inside sim/,
 not symlinks, design inputs, DII databases or enclosing output directories.
 --list and --no_cov never reset coverage.
-Existing unsuffixed and PMODE-partitioned databases are not used or modified.
+Existing unsuffixed and older _cheriot (both pmodes merged) databases are not
+used or modified.
 """
 
 import argparse
@@ -50,7 +55,8 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from coverage_builds import BUILDS, build_cov_dir
+from coverage_builds import (BUILDS, LEGACY_SUFFIXES, PARTITIONS, build_cov_dir,
+                             cov_partition, partition_build)
 
 
 SIM_ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +65,7 @@ TRACE_CLOG = "trace_kudu_core.clog"
 
 # Must match the metrics used at compile time by ./vcscomp -cov.
 COV_METRICS = "line+cond+tgl+fsm+branch+assert"
-# Basename for the two current-invocation hardware-build coverage databases.
+# Basename for the current-invocation per-partition coverage databases.
 DEFAULT_COV_DIR = "cov_kudu_regr.vdb"
 DEFAULT_WORK_DIR = "temp_cov_regression"
 
@@ -154,9 +160,13 @@ class Test(object):
     @property
     def pmode(self):
         modes = [arg for arg in self.args if arg.startswith("+PMODE=")]
-        if modes not in (["+PMODE=0"], ["+PMODE=1"]):
-            raise ValueError("{} requires exactly one +PMODE=0 or +PMODE=1".format(self.label))
+        if modes not in (["+PMODE=0"], ["+PMODE=1"], ["+PMODE=2"]):
+            raise ValueError("{} requires exactly one +PMODE=0, 1 or 2".format(self.label))
         return int(modes[0][-1])
+
+    @property
+    def partition(self):
+        return cov_partition(self.build, self.pmode)
 
 
 def build_test_list(suites, riscv_timeout, build="all"):
@@ -253,7 +263,8 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description=(
             "Run the mini-regression and riscv-tests suites and merge the "
-            "coverage into separate databases for CHERIoTEn=0 and CHERIoTEn=1."
+            "coverage into separate databases for simv32 and for each +PMODE "
+            "of simv."
         )
     )
     parser.add_argument(
@@ -309,9 +320,9 @@ def parse_args():
         "--cov_dir",
         default=None,
         help=(
-            "coverage basename; append _rv32.vdb and _cheriot.vdb after "
-            "removing an optional .vdb suffix. Existing "
-            "unsuffixed and PMODE-partitioned databases are not merged. Selected "
+            "coverage basename; append _rv32.vdb, _p0.vdb, _p1.vdb or _p2.vdb "
+            "after removing an optional .vdb suffix. Existing unsuffixed and "
+            "_cheriot databases are not merged. Selected "
             "outputs are reset after successful compilation/preflight, before "
             "simulation; only non-symlink VCS databases inside sim/ are allowed. Defaults "
             "to --work_dir/{}; explicit relative paths resolve from sim/run"
@@ -326,8 +337,8 @@ def parse_args():
         "--design_vdb",
         help=(
             "compile-time database providing the design data for this invocation; "
-            "allowed only with one selected hardware build "
-            "(default: fresh build's simv.vdb for cheriot, simv32.vdb for rv32). "
+            "allowed only with one selected coverage partition "
+            "(default: fresh build's simv.vdb for p0/p1/p2, simv32.vdb for rv32). "
             "Explicit relative paths resolve from sim/run; supply a matching "
             "design-only database, without historical runtime records"
         ),
@@ -348,7 +359,7 @@ def parse_args():
     parser.add_argument(
         "--cov_report",
         action="store_true",
-        help="report each selected build in --work_dir/urgReport_<build>",
+        help="report each selected partition in --work_dir/urgReport_<partition>",
     )
     parser.add_argument(
         "--keep_traces",
@@ -387,7 +398,9 @@ def validate_cov_outputs(cov_dirs, design_vdbs, protected_paths):
         if not design.is_dir():
             raise RuntimeError("design database does not exist: {}".format(design))
     resolved = {}
-    for build, path in cov_dirs.items():
+    dii_names = {build_cov_dir("cov_kudu.vdb", p).name for p in PARTITIONS}
+    dii_names.update("cov_kudu_{}.vdb".format(s) for s in LEGACY_SUFFIXES)
+    for partition, path in cov_dirs.items():
         # Check before resolving: resolving alone hides a symlink's identity.
         if any(part.is_symlink() for part in (path, *path.parents)):
             raise RuntimeError("coverage output must not use symlinks: {}".format(path))
@@ -395,10 +408,10 @@ def validate_cov_outputs(cov_dirs, design_vdbs, protected_paths):
         if not contains_path(sim_root, target):
             raise RuntimeError("coverage output must be inside sim/; refusing automatic "
                                "deletion outside sim/: {}".format(target))
-        if target.suffix != ".vdb" or not target.name.endswith("_{}.vdb".format(build)):
+        if target.suffix != ".vdb" or not target.name.endswith("_{}.vdb".format(partition)):
             raise RuntimeError("unsafe coverage database name: {}".format(target))
         if (contains_path(sim_root / "run_dii", target)
-                or target.name in ("cov_kudu_cheriot.vdb", "cov_kudu_rv32.vdb")
+                or target.name in dii_names
                 or any(parent.suffix == ".vdb" for parent in target.parents)):
             raise RuntimeError("coverage output overlaps a DII or source database: {}"
                                .format(target))
@@ -416,12 +429,12 @@ def validate_cov_outputs(cov_dirs, design_vdbs, protected_paths):
                                    .format(target))
             if any(part.is_symlink() for part in target.rglob("*")):
                 raise RuntimeError("coverage database contains symlinks: {}".format(target))
-        resolved[build] = target
+        resolved[partition] = target
     return resolved
 
 
 def reset_cov_outputs(cov_dirs):
-    """Remove only the selected, preflight-validated hardware result databases."""
+    """Remove only the selected, preflight-validated partition result databases."""
     for path in cov_dirs.values():
         if path.exists():
             print("Removing previous regression coverage: {}".format(path), flush=True)
@@ -503,8 +516,8 @@ def merge_cov(run_vdbs, cov_dir, design_vdb, run_dir):
     return True
 
 
-def generate_cov_report(cov_dir, run_dir, build):
-    report_dir = run_dir / "urgReport_{}".format(build)
+def generate_cov_report(cov_dir, run_dir, partition):
+    report_dir = run_dir / "urgReport_{}".format(partition)
     command = ["urg", "-full64", "-dir", str(cov_dir), "-report", str(report_dir)]
     if run_urg(command, run_dir):
         print("Coverage report written to {}".format(report_dir), flush=True)
@@ -587,18 +600,20 @@ def main():
         print("ERROR: no test matches the selection", file=sys.stderr)
         return 1
 
-    # Keep the build order stable so the log reads the same way every time.
+    # Keep the order stable so the log reads the same way every time.
     builds = [name for name in BUILDS if any(t.build == name for t in tests)]
-    if args.design_vdb and len(builds) != 1:
-        print("ERROR: --design_vdb requires one selected hardware build; "
-              "use --build cheriot or --build rv32", file=sys.stderr)
+    partitions = [name for name in PARTITIONS if any(t.partition == name for t in tests)]
+    if args.design_vdb and len(partitions) != 1:
+        print("ERROR: --design_vdb requires one selected coverage partition "
+              "(selected: {}); narrow it with --build/--suite/--only"
+              .format(", ".join(partitions)), file=sys.stderr)
         return 1
 
     if args.list:
         for test in tests:
             print(
-                "{:<10} {:<12} pmode{} {}".format(
-                    test.suite, test.build, test.pmode, test.label
+                "{:<10} {:<8} pmode{} {:<5} {}".format(
+                    test.suite, test.build, test.pmode, test.partition, test.label
                 ),
                 flush=True,
             )
@@ -614,12 +629,12 @@ def main():
     cov_base = Path(args.cov_dir) if args.cov_dir else work_dir / DEFAULT_COV_DIR
     if not cov_base.is_absolute():
         cov_base = run_dir / cov_base
-    cov_dirs = {build: build_cov_dir(cov_base, build) for build in builds}
+    cov_dirs = {part: build_cov_dir(cov_base, part) for part in partitions}
     cov_tag = sanitize_test_name(args.cov_tag or make_cov_tag())
     cov_temp = work_dir / "cov_temp"
-    # Runtime modes share a database; different hardware elaborations never do.
+    # Each partition has its own covergroup shapes, so its own raw database.
     run_vdbs = {
-        build: cov_temp / "cov_run_{}_{}.vdb".format(cov_tag, build) for build in builds
+        part: cov_temp / "cov_run_{}_{}.vdb".format(cov_tag, part) for part in partitions
     }
     if cov_enabled:
         for run_vdb in run_vdbs.values():
@@ -643,12 +658,13 @@ def main():
                 build_dir / BUILDS[build]["simv"]), file=sys.stderr)
         return 1
 
-    design_vdbs = {build: build_dir / BUILDS[build]["vdb"] for build in builds}
+    design_vdbs = {part: build_dir / BUILDS[partition_build(part)]["vdb"]
+                   for part in partitions}
     if args.design_vdb:
         design_vdb = Path(args.design_vdb)
         if not design_vdb.is_absolute():
             design_vdb = run_dir / design_vdb
-        design_vdbs[builds[0]] = design_vdb
+        design_vdbs[partitions[0]] = design_vdb
 
     try:
         prepare_work_dir(work_dir, image_dir(tests[0].name))
@@ -669,10 +685,10 @@ def main():
         return 1
 
     if cov_enabled:
-        for build, cov_dir in cov_dirs.items():
+        for part, cov_dir in cov_dirs.items():
             print(
                 "Coverage {}: recording into {}, merging fresh results into {}".format(
-                    build, run_vdbs[build], cov_dir,
+                    part, run_vdbs[part], cov_dir,
                 ),
                 flush=True,
             )
@@ -692,7 +708,7 @@ def main():
                 "-cm",
                 COV_METRICS,
                 "-cm_dir",
-                str(run_vdbs[test.build]),
+                str(run_vdbs[test.partition]),
                 "-cm_name",
                 "{}__{}__pmode{}__{}".format(
                     cov_tag, test.build, test.pmode, sanitize_test_name(test.label)
@@ -741,18 +757,18 @@ def main():
     print("Simulation logs are in {}".format(work_dir), flush=True)
 
     if cov_enabled:
-        for build, cov_dir in cov_dirs.items():
-            run_vdb = run_vdbs[build]
-            if merge_cov([run_vdb], cov_dir, design_vdbs[build], work_dir):
+        for part, cov_dir in cov_dirs.items():
+            run_vdb = run_vdbs[part]
+            if merge_cov([run_vdb], cov_dir, design_vdbs[part], work_dir):
                 print("Current regression coverage written to {}".format(cov_dir), flush=True)
                 if not args.keep_run_cov and run_vdb.is_dir():
                     shutil.rmtree(run_vdb)
                 if args.cov_report:
-                    generate_cov_report(cov_dir, work_dir, build)
+                    generate_cov_report(cov_dir, work_dir, part)
                 else:
                     print(
                         "Generate a report with: submit -i urg -full64 -dir {} "
-                        "-report {}".format(cov_dir, work_dir / ("urgReport_" + build)),
+                        "-report {}".format(cov_dir, work_dir / ("urgReport_" + part)),
                         flush=True,
                     )
             else:

@@ -69,6 +69,12 @@ module kudu_fcov_top
   logic cheri_active;
   assign cheri_active = CHERIoTEn && cheri_pmode_i;
 
+  // Effective pmode at the previous rising-edge sample, for cp_mode.
+  logic pmode_q;
+  always @(posedge clk_i or negedge rst_ni)
+    if (!rst_ni) pmode_q <= 1'b0;
+    else         pmode_q <= cheri_active;
+
   // --------------------------------------------------------------------------
   // Both interfaces own their scalar bus/timing coverage here, not in LSU.
   // Queued metadata associates SC results with the accepted request, rather
@@ -133,18 +139,12 @@ module kudu_fcov_top
   // ==========================================================================
   // FC_MA_TOP - top-level queues, bus and I/O
   // ==========================================================================
-  covergroup cg_ma_top with function sample(bit normal_sample);
+  // Previous cp_fatal_err sample; 2'b00 matches neither raised nor sticky.
+  logic [1:0] fatal_prev = 2'b00;
+
+  covergroup cg_ma_top(fcov_mode_e fmode) with function sample(bit normal_sample);
     option.per_instance = 1;
     option.name         = "FC_MA_TOP";
-
-    // Each hardware report covers only its applicable runtime modes.
-    cp_operating_mode: coverpoint {CHERIoTEn, cheri_active} iff (normal_sample) {
-      bins rv32_only = {2'b00};
-      bins rv32_compatible = {2'b10};
-      bins cheriot = {2'b11};
-      ignore_bins other_hardware = {2'b00, 2'b10, 2'b11}
-          with (CHERIoTEn ? item == 2'b00 : item != 2'b00);
-    }
 
     cp_sbd_fifo_level: coverpoint kudu_top.sbd_fifo_i.fifo_level iff (normal_sample) {
       bins level_0 = {0};
@@ -214,7 +214,7 @@ module kudu_fcov_top
     cp_dbus_rvalid: coverpoint data_rvalid_i iff (normal_sample) { bins hit = {1'b1}; }
     cp_we:     coverpoint data_we_o iff (normal_sample && data_req_o);
     cp_is_cap: coverpoint data_is_cap_o iff (normal_sample && cheri_active && data_req_o) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_is_cap with (fmode == FCOV_RV32);
     }
     cp_be: coverpoint data_be_o iff (normal_sample && data_req_o) {
       bins byte_[] = {4'b0001, 4'b0010, 4'b0100, 4'b1000};
@@ -248,12 +248,12 @@ module kudu_fcov_top
     // must be seen crossing the bus in both directions with the tag set.
     cp_wdata_tag: coverpoint data_wdata_o[MemW-1]
         iff (normal_sample && cheri_active && data_req_o && data_we_o && data_is_cap_o) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_wdata_tag with (fmode == FCOV_RV32);
     }
     cp_rdata_tag: coverpoint data_rtag_q
         iff (normal_sample && cheri_active && drw_ev && data_resp_meta[6] &&
              data_resp_meta[5] && !data_resp_meta[4] && !data_resp_err_q) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_rdata_tag with (fmode == FCOV_RV32);
     }
 
     cp_dbus_gnt_delay: coverpoint dgw_obs iff (normal_sample && dgw_ev) {
@@ -285,7 +285,7 @@ module kudu_fcov_top
     // ======================================================================
     // The scalar tsmap_cs hit is owned by FC_MA_LSU.trvk.
     cp_tsmap_addr: coverpoint tsmap_addr_o iff (normal_sample && cheri_active && tsmap_cs_o) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_tsmap_addr with (fmode == FCOV_RV32);
       bins zero  = {16'h0};
       bins low   = {[16'h1:16'hff]};
       bins mid   = {[16'h100:16'h3fff]};
@@ -293,7 +293,7 @@ module kudu_fcov_top
     }
     cp_tsmap_addr_bits: coverpoint tsmap_addr_o[9:0]
         iff (normal_sample && cheri_active && tsmap_cs_o) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_tsmap_addr_bits with (fmode == FCOV_RV32);
       // Overlapping wildcard bins track each bit independently.
       wildcard bins bit0_zero = {10'b?????????0};
       wildcard bins bit0_one  = {10'b?????????1};
@@ -321,22 +321,20 @@ module kudu_fcov_top
     // trvk stage is untested from the outside.
     cp_tsmap_rdata: coverpoint $countones(tsmap_rdata_i)
         iff (normal_sample && cheri_active && tsmap_resp_valid_q) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_tsmap_rdata with (fmode == FCOV_RV32);
       bins none = {0};
       bins few  = {[1:4]};
       bins many = {[5:31]};
       bins all_ = {32};
     }
 
-    // PMODE is ignored by RV32-only hardware; both values matter on CHERI hardware.
-    cp_pmode: coverpoint cheri_pmode_i iff (normal_sample && CHERIoTEn) {
-      option.weight = CHERIoTEn ? 1 : 0;
-    }
-    // Run-time switches (+PMODE=2 drives pmode from a testbench register).
-    cp_pmode_switch: coverpoint cheri_pmode_i iff (normal_sample && CHERIoTEn) {
-      option.weight = CHERIoTEn ? 1 : 0;
-      bins to_on  = (1'b0 => 1'b1);
-      bins to_off = (1'b1 => 1'b0);
+    // Run-time pmode switches, scored only in the +PMODE=2 database (the
+    // testbench drives pmode from a register). {previous, current} value
+    // pairs, because run-time ignore_bins cannot remove transition bins.
+    cp_mode: coverpoint {pmode_q, cheri_active} iff (normal_sample) {
+      ignore_bins switch_only = cp_mode with (fmode != FCOV_SWITCH);
+      bins to_cheri = {2'b01};
+      bins to_rv32  = {2'b10};
     }
     cp_boot_addr: coverpoint boot_addr_i[15:0] iff (normal_sample) {
       bins aligned_256 = {16'h0000};
@@ -397,18 +395,20 @@ module kudu_fcov_top
       bins hit = {1'b1};
     }
 
-    cp_fatal_err: coverpoint {rst_ni, cheri_fatal_err_o}
+    // {previous, current} {rst_ni, fatal} pairs as value bins: VCS does not
+    // apply the runtime cheri_only ignore to transition bins.
+    cp_fatal_err: coverpoint {fatal_prev, rst_ni, cheri_fatal_err_o}
         iff (!normal_sample && cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
-      bins reset_clear = {2'b00};
-      bins quiet = {2'b10};
-      bins fatal = {2'b11};
-      bins raised = (2'b10 => 2'b11);
-      bins sticky = (2'b11 => 2'b11);
+      ignore_bins cheri_only = cp_fatal_err with (fmode == FCOV_RV32);
+      bins reset_clear = cp_fatal_err with (item[1:0] == 2'b00);
+      bins quiet = cp_fatal_err with (item[1:0] == 2'b10);
+      bins fatal = cp_fatal_err with (item[1:0] == 2'b11);
+      bins raised = {4'b10_11};
+      bins sticky = {4'b11_11};
     }
   endgroup
 
-  cg_ma_top u_cg_ma_top = new();
+  cg_ma_top u_cg_ma_top = new(fcov_mode(CHERIoTEn));
 
   always @(posedge clk_i)
     if (rst_ni) u_cg_ma_top.sample(1'b1);
@@ -417,7 +417,10 @@ module kudu_fcov_top
   // gen_no_scr ties the output low. No assertions infer unavailable CSR inputs.
   // Sample fatal/reset after NBA updates without resampling the rising-edge points.
   always @(negedge clk_i)
-    if (CHERIoTEn) u_cg_ma_top.sample(1'b0);
+    if (CHERIoTEn) begin
+      u_cg_ma_top.sample(1'b0);
+      if (cheri_active) fatal_prev = {rst_ni, cheri_fatal_err_o};
+    end
 
 `endif  // KUDU_FCOV_OFF
 

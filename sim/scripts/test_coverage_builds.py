@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from coverage_builds import BUILDS, build_cov_dir
+from coverage_builds import BUILDS, PARTITIONS, build_cov_dir
 
 
 SIM = Path(__file__).resolve().parent.parent
@@ -40,11 +40,12 @@ class CoverageBuildTests(unittest.TestCase):
         (SIM / "temp").mkdir(exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(prefix="coverage_builds_", dir=SIM / "temp")
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        # sim/temp is a symlink to scratch; the runners resolve their own paths.
+        self.root = Path(self.temp.name).resolve()
         self.commands = []
         self.command_cwds = []
         self.fail_tests = set()
-        self.fail_merge_builds = set()
+        self.fail_merge_parts = set()
         self.no_data_builds = set()
         self.fail_compile = False
         self.missing_compiled_builds = set()
@@ -101,15 +102,17 @@ class CoverageBuildTests(unittest.TestCase):
             if build == "rv32":
                 self.assertEqual(pmode, 0)
             name = next(arg.split("=", 1)[1] for arg in command if arg.startswith("+TEST="))
+            part = "rv32" if build == "rv32" else "p{}".format(pmode)
             if "-cm_dir" in command and build not in self.no_data_builds:
                 raw = Path(command[command.index("-cm_dir") + 1])
-                self.assertTrue(raw.name.endswith("_{}.vdb".format(build)))
+                self.assertTrue(raw.name.endswith("_{}.vdb".format(part)))
                 self.assertNotIn("_pmode", raw.name)
                 tag = command[command.index("-cm_name") + 1]
                 self.assertIn("__pmode{}__".format(pmode), tag)
                 self.assertIn("__{}__".format(build), tag)
                 self.save_records(raw, self.records(raw) +
-                                  [{"build": build, "pmode": pmode, "test": name}])
+                                  [{"build": build, "pmode": pmode, "part": part,
+                                    "test": name}])
             if kwargs.get("stdout") is not None:
                 kwargs["stdout"].write("RISCV Test passed :)\n")
             else:
@@ -121,12 +124,14 @@ class CoverageBuildTests(unittest.TestCase):
             records = [record for path in inputs for record in self.records(path)]
             builds = {record["build"] for record in records}
             self.assertLessEqual(len(builds), 1)
+            # Each operating mode has its own covergroup shapes: never merge two.
+            self.assertLessEqual(len({record.get("part") for record in records}), 1)
             for path in inputs:
                 if (path / "design.txt").exists() and records:
                     self.assertEqual(builds, {(path / "design.txt").read_text()})
             if "-dbname" in command:
                 target = Path(command[command.index("-dbname") + 1])
-                if any("_{}".format(build) in target.name for build in self.fail_merge_builds):
+                if any("_{}.".format(part) in target.name for part in self.fail_merge_parts):
                     status = 1
                 else:
                     self.save_records(target, records)
@@ -171,15 +176,23 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertEqual(len(records), count, path)
         self.assertEqual({record["build"] for record in records}, {build})
         self.assertEqual({record["pmode"] for record in records}, set(modes))
+        self.assertLessEqual(len({record.get("part") for record in records}), 1)
+
+    def assert_partition_records(self, base, prefix="cov_kudu_regr", rv32=2, p0=2, p1=2):
+        for part, build, mode, count in (("rv32", "rv32", 0, rv32), ("p0", "cheriot", 0, p0),
+                                         ("p1", "cheriot", 1, p1)):
+            self.assert_build_records(base / "{}_{}.vdb".format(prefix, part),
+                                      build, (mode,), count)
 
     def test_basename_rules(self):
         for base in ("campaign", "campaign.vdb", "nested/campaign.vdb",
                      str(self.root / "campaign.vdb")):
-            for build in BUILDS:
-                expected = Path(base).with_name("campaign_{}.vdb".format(build))
-                self.assertEqual(build_cov_dir(base, build), expected)
-        with self.assertRaises(ValueError):
-            build_cov_dir("campaign.vdb", "pmode0")
+            for part in PARTITIONS:
+                expected = Path(base).with_name("campaign_{}.vdb".format(part))
+                self.assertEqual(build_cov_dir(base, part), expected)
+        for bad in ("pmode0", "cheriot"):
+            with self.assertRaises(ValueError):
+                build_cov_dir("campaign.vdb", bad)
 
     def test_all_regression_tests_have_explicit_valid_modes(self):
         tests = REGRESSION.build_test_list(["mini", "riscv"], 10000)
@@ -189,35 +202,40 @@ class CoverageBuildTests(unittest.TestCase):
             self.assertEqual(test.pmode, expected, test.label)
             if test.build == "rv32":
                 self.assertEqual(test.pmode, 0)
+            self.assertEqual(test.partition,
+                             "rv32" if test.build == "rv32" else "p{}".format(test.pmode))
         self.assertEqual(len({test.run_label for test in tests}), len(tests))
         cheri_tests = REGRESSION.build_test_list(["mini", "riscv"], 10000, "cheriot")
         rv32_tests = REGRESSION.build_test_list(["mini", "riscv"], 10000, "rv32")
         self.assertEqual(len(tests), len(cheri_tests) + len(rv32_tests))
         self.assertEqual({test.pmode for test in cheri_tests}, {0, 1})
         self.assertEqual({test.pmode for test in rv32_tests}, {0})
-        for args in ([], ["+PMODE=2"], ["+PMODE=0", "+PMODE=1"]):
+        self.assertEqual(REGRESSION.Test("mini", "cheriot", "sw", "default",
+                                         ["+PMODE=2"]).partition, "p2")
+        for args in ([], ["+PMODE=3"], ["+PMODE=0", "+PMODE=1"]):
             test = REGRESSION.Test("mini", "cheriot", "bad", "default", args)
             with self.assertRaises(ValueError):
                 _ = test.pmode
 
     def test_regression_build_separation_runtime_union_and_reports(self):
         legacy = [self.run_dir / name for name in (
-            "cov_kudu_regr.vdb", "cov_kudu_regr_pmode0.vdb", "cov_kudu_regr_pmode1.vdb")]
+            "cov_kudu_regr.vdb", "cov_kudu_regr_pmode0.vdb", "cov_kudu_regr_pmode1.vdb",
+            "cov_kudu_regr_cheriot.vdb")]
         for path in legacy:
             self.save_records(path, [{"build": "legacy"}])
         self.assertEqual(self.invoke(REGRESSION, "--cov_tag", "first", "--cov_report"), 0)
-        for build, modes, count in (("cheriot", (0, 1), 4), ("rv32", (0,), 2)):
-            self.assert_build_records(self.work_dir / "cov_kudu_regr_{}.vdb".format(build),
-                                      build, modes, count)
-            self.assert_build_records(self.work_dir / "urgReport_{}".format(build),
-                                      build, modes, count)
+        self.assert_partition_records(self.work_dir)
+        for part, build, mode in (("rv32", "rv32", 0), ("p0", "cheriot", 0),
+                                  ("p1", "cheriot", 1)):
+            self.assert_build_records(self.work_dir / "urgReport_{}".format(part),
+                                      build, (mode,), 2)
         for path in legacy:
             self.assertEqual(self.records(path), [{"build": "legacy"}])
         self.assertEqual(len(list((self.run_dir / "temp_cov_regression").glob("sim.*.log"))), 6)
         self.assertFalse(list((self.work_dir / "cov_temp").glob("cov_run_*.vdb")))
 
-    def test_regression_resets_each_build_before_first_simulation(self):
-        outputs = [self.work_dir / "cov_kudu_regr_{}.vdb".format(build) for build in BUILDS]
+    def test_regression_resets_each_partition_before_first_simulation(self):
+        outputs = [self.work_dir / "cov_kudu_regr_{}.vdb".format(p) for p in ("p1", "p0", "rv32")]
         preserved = [
             self.work_dir / "cov_temp/cov_run_old_cheriot.vdb",
             self.work_dir / "build_old/simv.vdb",
@@ -229,8 +247,7 @@ class CoverageBuildTests(unittest.TestCase):
         for tag in ("first", "second"):
             self.assertEqual(self.invoke(REGRESSION, "--cov_tag", tag,
                                          "--keep_run_cov"), 0)
-        self.assert_build_records(outputs[0], "cheriot", (0, 1), 4)
-        self.assert_build_records(outputs[1], "rv32", (0,), 2)
+        self.assert_partition_records(self.work_dir)
         observations = []
 
         def observe(command):
@@ -239,7 +256,7 @@ class CoverageBuildTests(unittest.TestCase):
                 observations.append("compile")
             elif Path(command[0]).name in ("simv", "simv32"):
                 self.assertFalse(outputs[0].exists())
-                self.assertTrue(outputs[1].is_dir())
+                self.assertTrue(outputs[1].is_dir() and outputs[2].is_dir())
                 observations.append("simulate")
 
         self.command_observer = observe
@@ -247,14 +264,13 @@ class CoverageBuildTests(unittest.TestCase):
                                      "--only", "^isa_test1$"), 0)
         self.assertEqual(observations[0], "compile")
         self.assertIn("simulate", observations)
-        self.assert_build_records(outputs[0], "cheriot", (1,), 2)
-        # No RV32 tests selected: its previous output and all old raw/build data survive.
-        self.assert_build_records(outputs[1], "rv32", (0,), 2)
+        # No RV32 tests selected: the p0/rv32 outputs and all old raw/build data survive.
+        self.assert_partition_records(self.work_dir)
         for path in preserved:
             self.assertEqual(self.records(path), [{"test": "preserved"}])
-        for build in BUILDS:
+        for part in ("p0", "p1", "rv32"):
             self.assertTrue((self.work_dir / "cov_temp" /
-                             "cov_run_first_{}.vdb".format(build)).is_dir())
+                             "cov_run_first_{}.vdb".format(part)).is_dir())
         merges = [cmd for cmd in self.commands if cmd[0] == "urg" and "-dbname" in cmd]
         for cmd in merges:
             inputs = [Path(cmd[i + 1]) for i, arg in enumerate(cmd) if arg == "-dir"]
@@ -263,7 +279,7 @@ class CoverageBuildTests(unittest.TestCase):
             self.assertNotIn(inputs[0], outputs)
 
     def test_regression_subset_only_updates_selected_build(self):
-        other = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        other = self.work_dir / "cov_kudu_regr_p1.vdb"
         previous = [{"build": "cheriot", "pmode": 1, "test": "previous"}]
         self.save_records(other, previous)
         self.assertEqual(self.invoke(REGRESSION, "--suite", "riscv",
@@ -271,7 +287,7 @@ class CoverageBuildTests(unittest.TestCase):
                                      "--cov_report"), 0)
         self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb", "rv32", (0,), 1)
         self.assertEqual(self.records(other), previous)
-        self.assertFalse((self.work_dir / "urgReport_cheriot").exists())
+        self.assertFalse((self.work_dir / "urgReport_p1").exists())
 
     def test_regression_missing_image_stops_before_compile(self):
         (self.run_dir / "bin" / "rv32ui-p-add.vhx").unlink()
@@ -295,7 +311,7 @@ class CoverageBuildTests(unittest.TestCase):
             ("rv32ui-p-add", self.run_dir / "bin")])
 
     def test_regression_resets_all_selected_outputs_after_compile(self):
-        outputs = [self.work_dir / "cov_kudu_regr_{}.vdb".format(build) for build in BUILDS]
+        outputs = [self.work_dir / "cov_kudu_regr_{}.vdb".format(p) for p in ("p0", "p1", "rv32")]
         for path in outputs:
             self.save_records(path, [{"test": "previous"}])
 
@@ -312,7 +328,7 @@ class CoverageBuildTests(unittest.TestCase):
             self.assertTrue(path.is_dir())
 
     def test_regression_does_not_replace_output_recreated_during_simulation(self):
-        target = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        target = self.work_dir / "cov_kudu_regr_p1.vdb"
 
         def observe(command):
             if Path(command[0]).name == "simv":
@@ -322,50 +338,56 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertEqual(self.invoke(REGRESSION, "--cov_tag", "reappeared"), 1)
         self.assertEqual(self.records(target), [{"test": "another invocation"}])
         self.assertIn("reappeared after reset", self.output.getvalue())
-        self.assert_build_records(self.work_dir / "cov_temp/cov_run_reappeared_cheriot.vdb",
-                                  "cheriot", (0, 1), 4)
+        self.assert_build_records(self.work_dir / "cov_temp/cov_run_reappeared_p1.vdb",
+                                  "cheriot", (1,), 2)
+        self.assert_build_records(self.work_dir / "cov_kudu_regr_p0.vdb", "cheriot", (0,), 2)
         self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb",
                                   "rv32", (0,), 2)
 
-    def test_regression_simulation_failure_still_merges_both_builds(self):
-        for build in BUILDS:
-            self.save_records(self.work_dir / "cov_kudu_regr_{}.vdb".format(build),
+    def test_regression_simulation_failure_still_merges_all_partitions(self):
+        for part in PARTITIONS:
+            self.save_records(self.work_dir / "cov_kudu_regr_{}.vdb".format(part),
                               [{"test": "previous"}])
         self.fail_tests.add("coremark.rv32o3")
         self.assertEqual(self.invoke(REGRESSION, "--cov_tag", "failed"), 1)
-        self.assert_build_records(self.work_dir / "cov_kudu_regr_cheriot.vdb", "cheriot", (0, 1), 4)
-        self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb", "rv32", (0,), 2)
+        self.assert_partition_records(self.work_dir)
+        # Not selected: an older p2 result is left alone.
+        self.assertEqual(self.records(self.work_dir / "cov_kudu_regr_p2.vdb"),
+                         [{"test": "previous"}])
 
-    def test_regression_merge_failure_preserves_raw_and_merges_other_build(self):
-        self.fail_merge_builds.add("cheriot")
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
-        records = [{"build": "cheriot", "pmode": 0, "test": "previous"}]
+    def test_regression_merge_failure_preserves_raw_and_merges_other_partitions(self):
+        self.fail_merge_parts.add("p1")
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
+        records = [{"build": "cheriot", "pmode": 1, "test": "previous"}]
         self.save_records(previous, records)
         self.assertEqual(self.invoke(REGRESSION, "--cov_tag", "failed"), 1)
         self.assertFalse(previous.exists())
-        self.assert_build_records(self.work_dir / "cov_temp/cov_run_failed_cheriot.vdb",
-                                  "cheriot", (0, 1), 4)
+        self.assert_build_records(self.work_dir / "cov_temp/cov_run_failed_p1.vdb",
+                                  "cheriot", (1,), 2)
+        self.assert_build_records(self.work_dir / "cov_kudu_regr_p0.vdb", "cheriot", (0,), 2)
         self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb", "rv32", (0,), 2)
         self.assertFalse((self.work_dir / "cov_temp/cov_run_failed_rv32.vdb").exists())
+        self.assertFalse((self.work_dir / "cov_temp/cov_run_failed_p0.vdb").exists())
 
     def test_missing_build_data_does_not_block_other_merge(self):
         self.no_data_builds.add("cheriot")
         self.assertEqual(self.invoke(REGRESSION, "--cov_tag", "missing"), 1)
         self.assert_build_records(self.work_dir / "cov_kudu_regr_rv32.vdb", "rv32", (0,), 2)
 
-    def test_dii_runtime_modes_accumulate_together_hardware_builds_separately(self):
+    def test_dii_each_operating_mode_accumulates_separately(self):
         legacy = [self.run_dir / name for name in
-                  ("cov_kudu.vdb", "cov_kudu_pmode0.vdb", "cov_kudu_pmode1.vdb")]
+                  ("cov_kudu.vdb", "cov_kudu_pmode0.vdb", "cov_kudu_pmode1.vdb",
+                   "cov_kudu_cheriot.vdb")]
         for path in legacy:
             self.save_records(path, [{"build": "legacy"}])
         for tag, options in (("first", []), ("second", ["--rv32"]),
                              ("third", ["--build", "rv32"])):
             self.assertEqual(self.invoke(DII, "--cov_tag", tag, "--cov_report", *options), 0)
-        for build, modes, count in (("cheriot", (0, 1), 4), ("rv32", (0,), 2)):
-            self.assert_build_records(self.run_dir / "cov_kudu_{}.vdb".format(build),
-                                      build, modes, count)
-            self.assert_build_records(self.run_dir / "urgReport_{}".format(build),
-                                      build, modes, count)
+        self.assert_partition_records(self.run_dir, "cov_kudu")
+        for part, build, mode in (("rv32", "rv32", 0), ("p0", "cheriot", 0),
+                                  ("p1", "cheriot", 1)):
+            self.assert_build_records(self.run_dir / "urgReport_{}".format(part),
+                                      build, (mode,), 2)
         for path in legacy:
             self.assertEqual(self.records(path), [{"build": "legacy"}])
         with tarfile.open(self.run_dir / "results.tar.gz") as archive:
@@ -375,13 +397,13 @@ class CoverageBuildTests(unittest.TestCase):
     def test_dii_failed_simulation_still_archives_and_merges(self):
         self.fail_tests.add("a")
         self.assertEqual(self.invoke(DII, "--rv32"), 1)
-        self.assert_build_records(self.run_dir / "cov_kudu_cheriot.vdb", "cheriot", (0,), 2)
+        self.assert_build_records(self.run_dir / "cov_kudu_p0.vdb", "cheriot", (0,), 2)
         self.assertTrue((self.run_dir / "results.tar.gz").is_file())
 
     def test_dii_merge_failure_keeps_raw(self):
-        self.fail_merge_builds.add("cheriot")
+        self.fail_merge_parts.add("p1")
         self.assertEqual(self.invoke(DII, "--cov_tag", "failed"), 1)
-        self.assert_build_records(self.run_dir / "cov_temp/cov_run_failed_cheriot.vdb",
+        self.assert_build_records(self.run_dir / "cov_temp/cov_run_failed_p1.vdb",
                                   "cheriot", (1,), 2)
 
     def test_custom_basenames_and_keep_raw(self):
@@ -392,9 +414,8 @@ class CoverageBuildTests(unittest.TestCase):
                     base = self.run_dir / "custom" / name if absolute else Path("custom") / name
                     self.assertEqual(self.invoke(runner, "--cov_dir", str(base),
                                                  "--cov_tag", name, "--keep_run_cov"), 0)
-                    self.assert_build_records(self.run_dir / "custom" / (name + "_cheriot.vdb"),
-                                              "cheriot", (1,) if runner is DII else (0, 1),
-                                              2 if runner is DII else 4)
+                    self.assert_build_records(self.run_dir / "custom" / (name + "_p1.vdb"),
+                                              "cheriot", (1,), 2)
                     raw_base = self.run_dir if runner is DII else self.work_dir
                     self.assertTrue(list((raw_base / "cov_temp").glob(
                         "cov_run_{}*.vdb".format(name))))
@@ -413,8 +434,8 @@ class CoverageBuildTests(unittest.TestCase):
 
     def test_raw_name_collision_is_preserved(self):
         for runner, raw_name in (
-                (REGRESSION, "cov_run_same_cheriot.vdb"),
-                (DII, "cov_run_same_cheriot.vdb")):
+                (REGRESSION, "cov_run_same_p1.vdb"),
+                (DII, "cov_run_same_p1.vdb")):
             with self.subTest(runner=runner.__name__):
                 raw_base = self.run_dir if runner is DII else self.work_dir
                 raw = raw_base / "cov_temp" / raw_name
@@ -443,7 +464,7 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertEqual(len(list(self.work_dir.glob("build_*"))), 2)
 
     def test_compile_failure_stops_before_simulation(self):
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
         self.save_records(previous, [{"test": "previous"}])
         self.fail_compile = True
         self.assertEqual(self.invoke(REGRESSION), 1)
@@ -451,7 +472,7 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertEqual(self.records(previous), [{"test": "previous"}])
 
     def test_regression_preflight_failure_preserves_all_previous_results(self):
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
         self.save_records(previous, [{"test": "previous"}])
         for failure in ("missing_design", "missing_simulator", "bad_bin", "bad_output"):
             with self.subTest(failure=failure):
@@ -472,7 +493,7 @@ class CoverageBuildTests(unittest.TestCase):
                     (self.work_dir / "bin").rmdir()
 
     def test_regression_list_and_no_cov_preserve_existing_results(self):
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
         self.save_records(previous, [{"test": "previous"}])
         before = sorted(self.run_dir.rglob("*"))
         self.assertEqual(self.invoke(REGRESSION, "--list", "--compile"), 0)
@@ -485,7 +506,7 @@ class CoverageBuildTests(unittest.TestCase):
             with self.subTest(absolute=absolute):
                 base = self.run_dir / "custom/campaign.vdb"
                 selected = build_cov_dir(base, "rv32")
-                other = build_cov_dir(base, "cheriot")
+                other = build_cov_dir(base, "p1")
                 for path in (base, selected, other):
                     self.save_records(path, [{"test": "previous"}])
                 option = str(base if absolute else base.relative_to(self.run_dir))
@@ -496,24 +517,24 @@ class CoverageBuildTests(unittest.TestCase):
                     self.assertEqual(self.records(path), [{"test": "previous"}])
 
     def test_regression_rejects_unsafe_reset_targets(self):
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
         self.save_records(previous, [{"test": "previous"}])
-        design = self.run_dir / "design_cheriot.vdb"
+        design = self.run_dir / "design_p1.vdb"
         self.save_records(design, [{"test": "design"}])
-        link = self.run_dir / "link_cheriot.vdb"
+        link = self.run_dir / "link_p1.vdb"
         link.symlink_to(design)
-        broken = self.run_dir / "broken_cheriot.vdb"
+        broken = self.run_dir / "broken_p1.vdb"
         broken.symlink_to(self.root / "missing")
         linked_parent = self.run_dir / "linked"
         linked_parent.symlink_to(self.work_dir, target_is_directory=True)
-        source = self.run_dir / "source_cheriot.vdb"
+        source = self.run_dir / "source_p1.vdb"
         source.mkdir()
         (source / "source.sv").write_text("preserve source")
-        file_target = self.run_dir / "file_cheriot.vdb"
+        file_target = self.run_dir / "file_p1.vdb"
         file_target.write_text("preserve file")
-        design_only = self.run_dir / "design_only_cheriot.vdb"
+        design_only = self.run_dir / "design_only_p1.vdb"
         (design_only / "snps/coverage/db/design").mkdir(parents=True)
-        linked_contents = self.run_dir / "linked_contents_cheriot.vdb"
+        linked_contents = self.run_dir / "linked_contents_p1.vdb"
         self.save_records(linked_contents, [{"test": "previous"}])
         (linked_contents / "input").symlink_to(design)
         cases = [
@@ -524,13 +545,14 @@ class CoverageBuildTests(unittest.TestCase):
             (["--cov_dir", "file"], "non-VCS"),
             (["--cov_dir", "design_only"], "design-only"),
             (["--cov_dir", "linked_contents"], "symlinks"),
-            (["--cov_dir", "design", "--design_vdb", str(design)], "design"),
+            (["--cov_dir", "design", "--design_vdb", str(design),
+              "--only", "^isa_test1$"], "overlaps a design"),
             (["--cov_dir", str(self.root / "run_dii/campaign")], "DII"),
             (["--cov_dir", "cov_kudu"], "DII"),
             (["--cov_dir", str(design / "nested")], "source database"),
             (["--cov_dir", str(self.root.parent / "outside_sim")], "inside sim/"),
             (["--cov_dir", "broad",
-              "--work_dir", str(self.run_dir / "broad_cheriot.vdb")], "working input"),
+              "--work_dir", str(self.run_dir / "broad_p1.vdb")], "working input"),
         ]
         for options, message in cases:
             with self.subTest(options=options):
@@ -552,7 +574,7 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertTrue((linked_contents / "input").is_symlink())
 
     def test_regression_reset_failure_is_explicit_and_stops_simulation(self):
-        previous = self.work_dir / "cov_kudu_regr_cheriot.vdb"
+        previous = self.work_dir / "cov_kudu_regr_p1.vdb"
         self.save_records(previous, [{"test": "previous"}])
         with patch.object(REGRESSION.shutil, "rmtree", side_effect=PermissionError("denied")):
             self.assertEqual(self.invoke(REGRESSION), 1)
@@ -596,9 +618,10 @@ class CoverageBuildTests(unittest.TestCase):
         self.assertEqual(self.commands, [])
 
     def test_fresh_design_and_output_routing_leave_old_artifacts_untouched(self):
-        for build, spec in BUILDS.items():
+        for spec in BUILDS.values():
             self.save_records(self.run_dir / spec["vdb"], [{"build": "stale"}])
-            self.save_records(self.run_dir / "cov_kudu_regr_{}.vdb".format(build),
+        for part in PARTITIONS:
+            self.save_records(self.run_dir / "cov_kudu_regr_{}.vdb".format(part),
                               [{"build": "old campaign"}])
         old_build = self.work_dir / "build_previous"
         self.save_records(old_build / "simv.vdb", [{"build": "stale"}])
@@ -614,7 +637,7 @@ class CoverageBuildTests(unittest.TestCase):
         for cmd, cwd in zip(self.commands, self.command_cwds):
             self.assertEqual(cwd, self.run_dir if cmd[0] == "./vcscomp" else self.work_dir)
         self.assertFalse((self.run_dir / "cov_temp").exists())
-        self.assertFalse((self.run_dir / "urgReport_cheriot").exists())
+        self.assertFalse((self.run_dir / "urgReport_p1").exists())
 
     def test_work_dir_routes_all_default_outputs(self):
         for absolute in (False, True):
@@ -625,11 +648,11 @@ class CoverageBuildTests(unittest.TestCase):
                 self.command_cwds.clear()
                 self.assertEqual(self.invoke(REGRESSION, "--work_dir", str(work),
                                              "--keep_run_cov", "--cov_report"), 0)
-                self.assert_build_records(expected / "cov_kudu_regr_cheriot.vdb",
-                                          "cheriot", (0, 1), 4)
+                self.assert_partition_records(expected)
                 self.assertEqual(len(list(expected.glob("build_*/simv*.vdb"))), 2)
-                self.assertEqual(len(list((expected / "cov_temp").glob("cov_run_*.vdb"))), 2)
-                self.assertTrue((expected / "urgReport_cheriot").is_dir())
+                self.assertEqual(len(list((expected / "cov_temp").glob("cov_run_*.vdb"))), 3)
+                for part in ("p0", "p1", "rv32"):
+                    self.assertTrue((expected / "urgReport_{}".format(part)).is_dir())
                 self.assertTrue((expected / "bin").is_symlink())
                 # Both selected tests (coremark.rv32o3, isa_test1) are mini tests.
                 self.assertEqual((expected / "bin").resolve(), self.run_dir / "mini_bin")

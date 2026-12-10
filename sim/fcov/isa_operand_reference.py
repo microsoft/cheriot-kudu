@@ -9,7 +9,7 @@ import re
 
 TEXT = Path(__file__).with_name("kudu_fcov_isa.sv").read_text()
 ENCODINGS = TEXT[TEXT.index("    cp_rv32i_u_type:"):
-                 TEXT.index("    // Cross every instruction encoding")]
+                 TEXT.index("    // 6.5 Architectural operands and results")]
 RECORDS = []
 for section in re.split(r"(?=    cp_\w+: coverpoint)", ENCODINGS):
     match = re.match(r"    cp_(\w+):", section)
@@ -222,21 +222,24 @@ def legal_capability(capability):
     return not (capability >> 64) & 1 or (not reserved and not 1 <= cexp <= 6)
 
 
-def denominators(hardware):
+def denominators(hardware, mode=None):
+    """Goals for one run mode: None is FCOV_SWITCH (both pmodes), 0 RV32, 1 CHERI."""
+    cheri_goals = bool(hardware) and mode != 0
     goals = Counter()
     per_instruction = {}
     for name, encoding in RECORDS:
         family = category(name, encoding)
         prefix = f"x_{family}_"
         modes = [m for m in range(hardware + 1)
-                 if not ((cheri(encoding) and not m) or (name in ALIASES and m))]
+                 if (mode is None or m == mode) and
+                 not ((cheri(encoding) and not m) or (name in ALIASES and m))]
         counts = Counter()
         if not modes:
             per_instruction[name] = counts
             continue
-        counts["x_instruction_pmode"] = len(modes)
+        counts["cp_instruction"] = 1
         has = sources(name, encoding)
-        caps = [bool(hardware and cap_source(name, encoding, 1, s)) for s in (0, 1)]
+        caps = [bool(cheri_goals and cap_source(name, encoding, 1, s)) for s in (0, 1)]
         regs = [set().union(*(registers(name, m, s) for m in modes)) if has[s] else set()
                 for s in (0, 1)]
         integers = [set().union(*(registers(name, m, s) for m in modes
@@ -277,7 +280,7 @@ def denominators(hardware):
             counts[prefix + "immediate"] = imm
             for s in (0, 1):
                 counts[prefix + f"rs{s+1}_immediate"] = 7 * imm if integers[s] else 0
-        if hardware and name in DEST and (not has[0] or name == "cscrrw"):
+        if cheri_goals and name in DEST and (not has[0] or name == "cscrrw"):
             for field in ("tag",):
                 counts[prefix + f"cd_no_cs1_{field}"] = sum(
                     family != "control" or value for value in destination_values(name, field))
@@ -292,7 +295,7 @@ def denominators(hardware):
                     1 if field == "tag" else 2) - ILLEGAL_TAGGED.get(field, 0)
                 counts[prefix + f"cs1_rs2_{field}"] = count * 7
                 counts[prefix + f"cs1_rs2_{field}_size"] = count * 33
-        if hardware and caps[0]:
+        if cheri_goals and caps[0]:
             if name in ACCESS or family == "atomic":
                 counts[prefix + "access_permissions"] = 18 * 2
             if name in {"jalr", "c_jr", "c_jalr"}:

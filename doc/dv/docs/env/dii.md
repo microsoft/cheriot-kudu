@@ -23,7 +23,9 @@ flowchart LR
 [sim/run_dii/run_dii_rvfi.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run_dii/run_dii_rvfi.py)
 replays archived ELFs (from bin.tar.gz, selected by
 bin/elfs_no_conflict.list), archives the per-test RVFI and trace files and
-merges coverage into a persistent cov_kudu.vdb.
+merges coverage into a persistent per-mode database: cov_kudu_p1.vdb
+(default, +PMODE=1), cov_kudu_p0.vdb (--rv32) or cov_kudu_rv32.vdb
+(--build rv32, simv32).
 
 ```
 cd sim/run_dii
@@ -32,7 +34,8 @@ python3 run_dii_rvfi.py --rvfi_max 5000 --compile --cov_report
 ```
 
 - --compile runs ./vcscomp -dii -nowave -cov first.
-- --rv32 runs the same CHERIoT-capable simv with +PMODE=0.
+- --rv32 runs the same CHERIoT-capable simv with +PMODE=0 into the p0
+  database; --build rv32 runs simv32.
 - Memory wait states are randomised per invocation.
 - A failing test does not stop the sweep; coverage collected so far is
   still merged. RVFI and trace comparison is a separate step.

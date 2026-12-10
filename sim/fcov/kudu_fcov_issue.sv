@@ -436,7 +436,7 @@ module kudu_fcov_issue
   // ==========================================================================
   // Sample arguments are values, not shared mutable event state. Each point
   // and cross accepts only its own event kind, including cycle transitions.
-  covergroup cg_ma_issue with function sample(
+  covergroup cg_ma_issue(fcov_mode_e fmode) with function sample(
       fcov_issue_event_e event_kind, fcov_issue_sample_t event_data);
     option.per_instance = 1;
     option.name         = "FC_MA_ISSUE";
@@ -467,6 +467,7 @@ module kudu_fcov_issue
       illegal_bins multi = {FWD_SRC_MULTI};
     }
     cp_consumer_class: coverpoint event_data.consumer_class iff (event_kind == ISSUE_OPERAND) {
+      ignore_bins cheri_only = cp_consumer_class with (fmode == FCOV_RV32 && item == SC_CHERI);
       bins alu = {SC_ALU};
       bins muldiv = {SC_MULDIV};
       bins ctrl = {SC_CTRL};
@@ -560,24 +561,25 @@ module kudu_fcov_issue
       }
 
     cp_cheri_slot: coverpoint event_data.slot iff (event_kind == ISSUE_CHERI_DEP) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_slot with (fmode == FCOV_RV32);
       bins ir0 = {FCOV_IR0};
       bins ir1 = {FCOV_IR1};
     }
     cp_cheri_temporal_outcome: coverpoint event_data.blocked iff (event_kind == ISSUE_CHERI_DEP) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_temporal_outcome with (fmode == FCOV_RV32);
       bins clear = {1'b0};
       bins temporal_stall = {1'b1};
     }
     cp_cheri_temporal_issued: coverpoint event_data.issued iff (event_kind == ISSUE_CHERI_DEP) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_temporal_issued with (fmode == FCOV_RV32);
       bins stalled = {1'b0};
       bins issued = {1'b1};
     }
     x_cheri_temporal_issue:
       cross cp_cheri_slot, cp_cheri_temporal_outcome, cp_cheri_temporal_issued
       iff (event_kind == ISSUE_CHERI_DEP && cheri_active && issuer.LoadFiltEn) {
-        option.weight = (issuer.CHERIoTEn && issuer.LoadFiltEn) ? 1 : 0;
+        option.weight = issuer.LoadFiltEn ? 1 : 0;
+        ignore_bins cheri_only = x_cheri_temporal_issue with (fmode == FCOV_RV32);
         // ir_cheri_hazard is part of ir_hazard; special issue has
         // reg_cheri_trsv_q == 0 (AssertCheriHazardNotIssued).
         illegal_bins stall_issued = binsof(cp_cheri_temporal_outcome.temporal_stall) &&
@@ -588,7 +590,7 @@ module kudu_fcov_issue
     // of instruction consumed a capability operand, stalled or not.
     cp_cheri_dep_class: coverpoint event_data.consumer_class
         iff (event_kind == ISSUE_CHERI_DEP) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_dep_class with (fmode == FCOV_RV32);
       bins ctrl = {SC_CTRL};
       bins mem = {SC_MEM};
       bins atomic = {SC_ATOMIC};
@@ -598,7 +600,8 @@ module kudu_fcov_issue
     x_cheri_dep_consumer:
       cross cp_cheri_temporal_outcome, cp_cheri_dep_class
       iff (event_kind == ISSUE_CHERI_DEP && cheri_active && issuer.LoadFiltEn) {
-        option.weight = (issuer.CHERIoTEn && issuer.LoadFiltEn) ? 1 : 0;
+        option.weight = issuer.LoadFiltEn ? 1 : 0;
+        ignore_bins cheri_only = x_cheri_dep_consumer with (fmode == FCOV_RV32);
       }
 
     cp_ira_is0: coverpoint ira_is0_i iff (event_kind == ISSUE_CYCLE) {
@@ -653,6 +656,7 @@ module kudu_fcov_issue
     // 4:1 are one-hot-zero.  The values select_pl cannot produce are listed
     // explicitly instead of using 'default' so that X samples match no bin.
     cp_pl_sel_ir0: coverpoint ir0_pl_sel iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins cheri_only = cp_pl_sel_ir0 with (fmode == FCOV_RV32 && item == 5'h11);
       bins idle       = {5'h00};
       bins local_     = {5'h01};   // branch unit alone (PL_LOCAL)
       bins alu0       = {5'h02};
@@ -666,6 +670,8 @@ module kudu_fcov_issue
     }
 
     cp_pl_sel_ir1: coverpoint ir1_pl_sel iff (event_kind == ISSUE_CYCLE) {
+
+      ignore_bins cheri_only = cp_pl_sel_ir1 with (fmode == FCOV_RV32 && item == 5'h11);
       bins idle       = {5'h00};
       bins local_     = {5'h01};
       bins alu0       = {5'h02};
@@ -697,7 +703,9 @@ module kudu_fcov_issue
 
     cp_suppress1: coverpoint suppress1
         iff (event_kind == ISSUE_CYCLE &&
-             slot1_present && (cheri_active || suppress1 != SUP_CJALR_SERIALISE));
+             slot1_present && (cheri_active || suppress1 != SUP_CJALR_SERIALISE)) {
+      ignore_bins cheri_only = cp_suppress1 with (fmode == FCOV_RV32 && item == SUP_CJALR_SERIALISE);
+    }
 
     cp_sbd_full: coverpoint sbdfifo_wr_rdy_i iff (event_kind == ISSUE_CYCLE) {
       bins both_rdy = {2'b11};
@@ -719,7 +727,7 @@ module kudu_fcov_issue
     }
     cp_cheri_hazard: coverpoint (ir_cheri_hazard & ir_valid_i)
         iff (event_kind == ISSUE_CYCLE && cheri_active) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_hazard with (fmode == FCOV_RV32);
       bins v[] = {[0:3]};
     }
 
@@ -775,7 +783,7 @@ module kudu_fcov_issue
         iff (event_kind == ISSUE_CYCLE) { bins hit = {1'b1}; }
     cp_ra_update_jalr: coverpoint ra_relation
         iff (event_kind == ISSUE_CYCLE && ra_update_sample) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_ra_update_jalr with (fmode == FCOV_RV32);
       bins actual_equals_predicted = {RA_EQUAL};
       bins predicted_more_permissive = {RA_PRED_MORE};
       bins predicted_less_permissive = {RA_PRED_LESS};
@@ -804,46 +812,56 @@ module kudu_fcov_issue
       wildcard bins r13 = {32'b????_????_????_????_??1?_????_????_????};
       wildcard bins r14 = {32'b????_????_????_????_?1??_????_????_????};
       wildcard bins r15 = {32'b????_????_????_????_1???_????_????_????};
-      wildcard bins r16 = {32'b????_????_????_???1_????_????_????_????};
-      wildcard bins r17 = {32'b????_????_????_??1?_????_????_????_????};
-      wildcard bins r18 = {32'b????_????_????_?1??_????_????_????_????};
-      wildcard bins r19 = {32'b????_????_????_1???_????_????_????_????};
-      wildcard bins r20 = {32'b????_????_???1_????_????_????_????_????};
-      wildcard bins r21 = {32'b????_????_??1?_????_????_????_????_????};
-      wildcard bins r22 = {32'b????_????_?1??_????_????_????_????_????};
-      wildcard bins r23 = {32'b????_????_1???_????_????_????_????_????};
-      wildcard bins r24 = {32'b????_???1_????_????_????_????_????_????};
-      wildcard bins r25 = {32'b????_??1?_????_????_????_????_????_????};
-      wildcard bins r26 = {32'b????_?1??_????_????_????_????_????_????};
-      wildcard bins r27 = {32'b????_1???_????_????_????_????_????_????};
-      wildcard bins r28 = {32'b???1_????_????_????_????_????_????_????};
-      wildcard bins r29 = {32'b??1?_????_????_????_????_????_????_????};
-      wildcard bins r30 = {32'b?1??_????_????_????_????_????_????_????};
-      wildcard bins r31 = {32'b1???_????_????_????_????_????_????_????};
     }
-    cp_reg_cheri_trsv_q: coverpoint {16'b0, reg_cheri_trsv_q, 1'b0}
+    // x16-x31 do not exist in CHERI mode (RV32E). They are a separate 16-bit
+    // point so the whole-point mode ignore is cheap to evaluate.
+    cp_reg_wrsv_q_hi: coverpoint reg_wrsv_q[31:16] iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_reg_wrsv_q_hi with (fmode == FCOV_CHERI);
+      wildcard bins r16 = {16'b????_????_????_???1};
+      wildcard bins r17 = {16'b????_????_????_??1?};
+      wildcard bins r18 = {16'b????_????_????_?1??};
+      wildcard bins r19 = {16'b????_????_????_1???};
+      wildcard bins r20 = {16'b????_????_???1_????};
+      wildcard bins r21 = {16'b????_????_??1?_????};
+      wildcard bins r22 = {16'b????_????_?1??_????};
+      wildcard bins r23 = {16'b????_????_1???_????};
+      wildcard bins r24 = {16'b????_???1_????_????};
+      wildcard bins r25 = {16'b????_??1?_????_????};
+      wildcard bins r26 = {16'b????_?1??_????_????};
+      wildcard bins r27 = {16'b????_1???_????_????};
+      wildcard bins r28 = {16'b???1_????_????_????};
+      wildcard bins r29 = {16'b??1?_????_????_????};
+      wildcard bins r30 = {16'b?1??_????_????_????};
+      wildcard bins r31 = {16'b1???_????_????_????};
+    }
+    // Value bins, not wildcard bins: VCS does not apply the runtime
+    // cheri_only ignore to wildcard bins. item[k] is register xk.
+    cp_reg_cheri_trsv_q: coverpoint {reg_cheri_trsv_q, 1'b0}
         iff (event_kind == ISSUE_CYCLE && cheri_active && issuer.LoadFiltEn) {
-      option.weight = (issuer.CHERIoTEn && issuer.LoadFiltEn) ? 1 : 0;
-      wildcard bins r1  = {32'b????_????_????_????_????_????_????_??1?};
-      wildcard bins r2  = {32'b????_????_????_????_????_????_????_?1??};
-      wildcard bins r3  = {32'b????_????_????_????_????_????_????_1???};
-      wildcard bins r4  = {32'b????_????_????_????_????_????_???1_????};
-      wildcard bins r5  = {32'b????_????_????_????_????_????_??1?_????};
-      wildcard bins r6  = {32'b????_????_????_????_????_????_?1??_????};
-      wildcard bins r7  = {32'b????_????_????_????_????_????_1???_????};
-      wildcard bins r8  = {32'b????_????_????_????_????_???1_????_????};
-      wildcard bins r9  = {32'b????_????_????_????_????_??1?_????_????};
-      wildcard bins r10 = {32'b????_????_????_????_????_?1??_????_????};
-      wildcard bins r11 = {32'b????_????_????_????_????_1???_????_????};
-      wildcard bins r12 = {32'b????_????_????_????_???1_????_????_????};
-      wildcard bins r13 = {32'b????_????_????_????_??1?_????_????_????};
-      wildcard bins r14 = {32'b????_????_????_????_?1??_????_????_????};
-      wildcard bins r15 = {32'b????_????_????_????_1???_????_????_????};
+      option.weight = issuer.LoadFiltEn ? 1 : 0;
+      ignore_bins cheri_only = cp_reg_cheri_trsv_q with (fmode == FCOV_RV32);
+      bins r1  = cp_reg_cheri_trsv_q with (item[1]);
+      bins r2  = cp_reg_cheri_trsv_q with (item[2]);
+      bins r3  = cp_reg_cheri_trsv_q with (item[3]);
+      bins r4  = cp_reg_cheri_trsv_q with (item[4]);
+      bins r5  = cp_reg_cheri_trsv_q with (item[5]);
+      bins r6  = cp_reg_cheri_trsv_q with (item[6]);
+      bins r7  = cp_reg_cheri_trsv_q with (item[7]);
+      bins r8  = cp_reg_cheri_trsv_q with (item[8]);
+      bins r9  = cp_reg_cheri_trsv_q with (item[9]);
+      bins r10 = cp_reg_cheri_trsv_q with (item[10]);
+      bins r11 = cp_reg_cheri_trsv_q with (item[11]);
+      bins r12 = cp_reg_cheri_trsv_q with (item[12]);
+      bins r13 = cp_reg_cheri_trsv_q with (item[13]);
+      bins r14 = cp_reg_cheri_trsv_q with (item[14]);
+      bins r15 = cp_reg_cheri_trsv_q with (item[15]);
     }
     x_cp_reg_wrsv_q: cross cp_hazard, cp_reg_wrsv_q iff (event_kind == ISSUE_CYCLE);
+    x_cp_reg_wrsv_q_hi: cross cp_hazard, cp_reg_wrsv_q_hi iff (event_kind == ISSUE_CYCLE);
     x_cp_reg_cheri_trsv_q: cross cp_hazard, cp_reg_cheri_trsv_q
         iff (event_kind == ISSUE_CYCLE && cheri_active && issuer.LoadFiltEn) {
-      option.weight = (issuer.CHERIoTEn && issuer.LoadFiltEn) ? 1 : 0;
+      option.weight = issuer.LoadFiltEn ? 1 : 0;
+      ignore_bins cheri_only = x_cp_reg_cheri_trsv_q with (fmode == FCOV_RV32);
     }
 
     // Pair order is {forwarding active, write reserved}.
@@ -938,96 +956,112 @@ module kudu_fcov_issue
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r16: coverpoint {ir0_pl_fwd_act[16], reg_wrsv_q[16]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r16 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r17: coverpoint {ir0_pl_fwd_act[17], reg_wrsv_q[17]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r17 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r18: coverpoint {ir0_pl_fwd_act[18], reg_wrsv_q[18]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r18 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r19: coverpoint {ir0_pl_fwd_act[19], reg_wrsv_q[19]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r19 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r20: coverpoint {ir0_pl_fwd_act[20], reg_wrsv_q[20]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r20 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r21: coverpoint {ir0_pl_fwd_act[21], reg_wrsv_q[21]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r21 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r22: coverpoint {ir0_pl_fwd_act[22], reg_wrsv_q[22]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r22 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r23: coverpoint {ir0_pl_fwd_act[23], reg_wrsv_q[23]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r23 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r24: coverpoint {ir0_pl_fwd_act[24], reg_wrsv_q[24]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r24 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r25: coverpoint {ir0_pl_fwd_act[25], reg_wrsv_q[25]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r25 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r26: coverpoint {ir0_pl_fwd_act[26], reg_wrsv_q[26]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r26 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r27: coverpoint {ir0_pl_fwd_act[27], reg_wrsv_q[27]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r27 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r28: coverpoint {ir0_pl_fwd_act[28], reg_wrsv_q[28]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r28 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r29: coverpoint {ir0_pl_fwd_act[29], reg_wrsv_q[29]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r29 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r30: coverpoint {ir0_pl_fwd_act[30], reg_wrsv_q[30]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r30 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
       bins pair_2 = {2'b10};
     }
     cp_fwd_wrsv_r31: coverpoint {ir0_pl_fwd_act[31], reg_wrsv_q[31]} iff (event_kind == ISSUE_CYCLE) {
+      ignore_bins rv32_only = cp_fwd_wrsv_r31 with (fmode == FCOV_CHERI);
       bins pair_0 = {2'b00};
       bins pair_1 = {2'b01};
       bins pair_3 = {2'b11};
@@ -1159,6 +1193,7 @@ module kudu_fcov_issue
     // Debug entry asserts save_cause too, but does not write mcause.
     cp_mcause: coverpoint csr_exc_info_o.mcause
         iff (event_kind == ISSUE_CYCLE && csr_save_cause_o && !debug_csr_save_o) {
+      ignore_bins cheri_only = cp_mcause with (fmode == FCOV_RV32 && item == EXC_CAUSE_CHERI_FAULT);
       bins instr_access = {EXC_CAUSE_INSTR_ACCESS_FAULT};
       bins illegal_insn = {EXC_CAUSE_ILLEGAL_INSN};
       bins cheri_fault = {EXC_CAUSE_CHERI_FAULT} iff (cheri_active);
@@ -1254,7 +1289,7 @@ module kudu_fcov_issue
     cp_dbg_src_q: coverpoint dbg_src_q
                   iff (event_kind == ISSUE_CYCLE &&
                        (ctrl_fsm_cs[CSM_ISSUE_SPECIAL] & (special_case_q == DEBUG))) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       illegal_bins none   = {4'b0000};
       bins req            = {4'b0001};
       bins trigger        = {4'b0010};
@@ -1269,7 +1304,7 @@ module kudu_fcov_issue
     x_dbg_src_cause: cross cp_dbg_src_q, cp_dbg_cause_sel
         iff (event_kind == ISSUE_CYCLE &&
              (ctrl_fsm_cs[CSM_ISSUE_SPECIAL] & (special_case_q == DEBUG))) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       // Step masks trigger/ebreak; the latched source is stable until
       // ISSUE_SPECIAL except for debug_req_i.
       illegal_bins step_masks_te = (binsof(cp_dbg_src_q.step) || binsof(cp_dbg_src_q.step_req) ||
@@ -1288,6 +1323,7 @@ module kudu_fcov_issue
     // Trap context: one sample per trap decision (csr_save_cause_o)
     // ======================================================================
     cp_tc: coverpoint trap_cls iff (event_kind == ISSUE_CYCLE && csr_save_cause_o) {
+      ignore_bins cheri_only = cp_tc with (fmode == FCOV_RV32 && item == TC_CHERI);
       bins irq       = {TC_IRQ};
       bins dbg       = {TC_DBG};
       bins ecall     = {TC_ECALL};
@@ -1345,6 +1381,7 @@ module kudu_fcov_issue
     cp_step_mcause: coverpoint csr_exc_info_o.mcause
         iff (event_kind == ISSUE_CYCLE && csr_save_cause_o && !debug_csr_save_o &&
              !debug_mode_q && debug_single_step_i) {
+      ignore_bins cheri_only = cp_step_mcause with (fmode == FCOV_RV32 && item == EXC_CAUSE_CHERI_FAULT);
       bins instr_access   = {EXC_CAUSE_INSTR_ACCESS_FAULT};
       bins illegal_insn   = {EXC_CAUSE_ILLEGAL_INSN};
       bins breakpoint     = {EXC_CAUSE_BREAKPOINT};
@@ -1368,12 +1405,16 @@ module kudu_fcov_issue
     // KUDU-005, 010, 015, 041, 052. The values themselves are checked by the
     // trace diff; the goals are the expected class pairs, and anything else
     // fills the weight-0 tripwire cp_mtval_unexpected.
+    // Illegal-instruction and mode-error mtval is 0 in CHERI mode
+    // (AssertTrapMtvalLegal), so no trap class writes the encoding there.
     cp_mtval: coverpoint mtval_cls
         iff (event_kind == ISSUE_CYCLE && csr_save_cause_o && !debug_csr_save_o) {
       bins zero  = {MTVAL_ZERO};
       bins pc    = {MTVAL_PC};
       bins insn  = {MTVAL_INSN};
       bins other = {MTVAL_OTHER};
+      ignore_bins rv32_only = cp_mtval with (fmode == FCOV_CHERI &&
+          fcov_mtval_class_e'(item) == MTVAL_INSN);
     }
     x_cause_mtval: cross cp_tc, cp_mtval
         iff (event_kind == ISSUE_CYCLE && csr_save_cause_o && !debug_csr_save_o) {
@@ -1389,10 +1430,16 @@ module kudu_fcov_issue
                             !binsof(cp_mtval) intersect {MTVAL_OTHER};
       // TC_DBG implies debug_csr_save_o, which this cross's guard excludes.
       ignore_bins dbg_entry = binsof(cp_tc) intersect {TC_DBG};
+
+      // issuer.sv: mode-error mtval is 0 in CHERI mode, the encoding in RV32.
+      ignore_bins rv32_only = x_cause_mtval with (fmode == FCOV_CHERI &&
+          cp_tc == TC_MODE_ERR && cp_mtval == MTVAL_INSN);
+      ignore_bins cheri_only = x_cause_mtval with (fmode == FCOV_RV32 &&
+          cp_tc == TC_MODE_ERR && cp_mtval == MTVAL_ZERO);
     }
     cp_mtval_unexpected: coverpoint mtval_unexpected
         iff (event_kind == ISSUE_CYCLE && csr_save_cause_o && !debug_csr_save_o) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins hit = {1'b1};
     }
 
@@ -1415,14 +1462,9 @@ module kudu_fcov_issue
       bins normal = {1'b0};
       bins debug  = {1'b1};
     }
-    cp_sysctl_pmode: coverpoint cheri_pmode_i iff (event_kind == ISSUE_CYCLE && sysctl_ev) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
-      bins rv32   = {1'b0};
-      bins cheri  = {1'b1};
-    }
-    x_sysctl_mode: cross cp_sysctl, cp_sysctl_priv, cp_sysctl_dm, cp_sysctl_pmode
+    // The operating mode is the database (fcov_mode), not a cross axis.
+    x_sysctl_mode: cross cp_sysctl, cp_sysctl_priv, cp_sysctl_dm
         iff (event_kind == ISSUE_CYCLE && sysctl_ev) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
       ignore_bins debug_is_m = binsof(cp_sysctl_dm.debug) && binsof(cp_sysctl_priv.u);
     }
     // KUDU-034: WFI against mstatus.TW and privilege.
@@ -1436,7 +1478,7 @@ module kudu_fcov_issue
     // KUDU-010: MRET with and without ASR permission in PCC.
     cp_mret_asr: coverpoint ir0_dec.errs.asr_vio
         iff (event_kind == ISSUE_CYCLE && sysctl_ev && ir0_dec.sysctl.mret && cheri_active) {
-      option.weight = issuer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_mret_asr with (fmode == FCOV_RV32);
       bins asr    = {1'b0};
       bins no_asr = {1'b1};
     }
@@ -1474,13 +1516,13 @@ module kudu_fcov_issue
     cp_irq_withdrawn: coverpoint irq_pending_i
         iff (event_kind == ISSUE_CYCLE &&
              (ctrl_fsm_cs[CSM_ISSUE_SPECIAL] & (special_case_q == IRQ))) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins held      = {1'b1};
       bins withdrawn = {1'b0};
     }
   endgroup
 
-  cg_ma_issue u_cg_ma_issue = new();
+  cg_ma_issue u_cg_ma_issue = new(fcov_mode(issuer.CHERIoTEn));
 
   function automatic void sample_operand(
       fcov_issue_slot_e slot, fcov_issue_operand_e operand,
@@ -1809,6 +1851,8 @@ module kudu_sva_issue
   input logic [31:0]   ir0_nxt_pc_q
 );
 
+`ifndef KUDU_FCOV_OFF
+
   // --------------------------------------------------------------------------
   // helpers
   // --------------------------------------------------------------------------
@@ -2114,6 +2158,8 @@ module kudu_sva_issue
                              !debug_mode_q && !debug_step_i)) and
     (ir1_issued |-> !ir_any_err[1] && !ir1_dec.sysctl.valid && !(RV32A && ir1_dec.is_cmplx) &&
                     !ir1_dec.is_brkpt && !debug_step_i));
+
+`endif  // KUDU_FCOV_OFF
 
 endmodule
 

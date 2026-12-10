@@ -91,7 +91,7 @@ module kudu_fcov_cmt
   // ==========================================================================
   // FC_MA_CMT - commit stage
   // ==========================================================================
-  covergroup cg_ma_cmt @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_cmt(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_CMT";
 
@@ -183,6 +183,7 @@ module kudu_fcov_cmt
     // engaged -- ir_fifo_wr = ir_issued & |pl_sel[4:1] (issuer.sv:348-349) --
     // so 5'h00 and 5'h01 stay illegal here even though they are legal at issue.
     cp_cmt_pl0: coverpoint instr0_pl_sel iff (sbd_deq[0]) {
+      ignore_bins cheri_only = cp_cmt_pl0 with (fmode == FCOV_RV32 && item == 5'h11);
       bins alu0       = {5'h02};
       bins alu1       = {5'h04};
       bins ls         = {5'h08};
@@ -198,6 +199,8 @@ module kudu_fcov_cmt
     }
 
     cp_cmt_pl1: coverpoint instr1_pl_sel iff (sbd_deq[1]) {
+
+      ignore_bins cheri_only = cp_cmt_pl1 with (fmode == FCOV_RV32 && item == 5'h11);
       bins alu0       = {5'h02};
       bins alu1       = {5'h04};
       bins ls         = {5'h08};
@@ -224,20 +227,22 @@ module kudu_fcov_cmt
     }
 
     cp_waddr0_cheri: coverpoint rf_waddr0_o iff (rf_we0_o && cheri_cov_en) {
-      option.weight = committer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_waddr0_cheri with (fmode == FCOV_RV32);
       bins gpr[] = {[1:15]};
     }
 
     cp_waddr0_rv32: coverpoint rf_waddr0_o iff (rf_we0_o && !cheri_cov_en) {
+      ignore_bins rv32_only = cp_waddr0_rv32 with (fmode == FCOV_CHERI);
       bins gpr[] = {[1:31]};
     }
 
     cp_waddr1_cheri: coverpoint rf_waddr1_o iff (rf_we1_o && cheri_cov_en) {
-      option.weight = committer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_waddr1_cheri with (fmode == FCOV_RV32);
       bins gpr[] = {[1:15]};
     }
 
     cp_waddr1_rv32: coverpoint rf_waddr1_o iff (rf_we1_o && !cheri_cov_en) {
+      ignore_bins rv32_only = cp_waddr1_rv32 with (fmode == FCOV_CHERI);
       bins gpr[] = {[1:31]};
     }
 
@@ -258,11 +263,12 @@ module kudu_fcov_cmt
     }
 
     cp_waddr2_cheri: coverpoint rf_waddr2_o iff (rf_we2_o && cheri_cov_en) {
-      option.weight = committer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_waddr2_cheri with (fmode == FCOV_RV32);
       bins gpr[] = {[1:15]};
     }
 
     cp_waddr2_rv32: coverpoint rf_waddr2_o iff (rf_we2_o && !cheri_cov_en) {
+      ignore_bins rv32_only = cp_waddr2_rv32 with (fmode == FCOV_CHERI);
       bins gpr[] = {[1:31]};
     }
 
@@ -298,7 +304,7 @@ module kudu_fcov_cmt
     }
 
     cp_cap_writeback: coverpoint lspl_output_i.is_cap iff (rf_we2_o && cheri_cov_en) {
-      option.weight = committer.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cap_writeback with (fmode == FCOV_RV32);
       bins integer_ = {1'b0};
       // is_cap travels with the LS request/result; RV32 loads cannot acquire
       // capability coverage merely because pmode changes before writeback.
@@ -316,6 +322,7 @@ module kudu_fcov_cmt
     // arrive through the committer -- they are injected by the issuer -- hence
     // the illegal_bin.
     cp_err_cause: coverpoint cmt_err_info_q.mcause iff (cmt_err_q) {
+      ignore_bins cheri_only = cp_err_cause with (fmode == FCOV_RV32 && item == csr_pkg::EXC_CAUSE_CHERI_FAULT);
       bins illegal_insn  = {csr_pkg::EXC_CAUSE_ILLEGAL_INSN};
       bins load_align    = {csr_pkg::EXC_CAUSE_LOAD_ADDR_MISALIGN};
       bins load_access   = {csr_pkg::EXC_CAUSE_LOAD_ACCESS_FAULT};
@@ -339,7 +346,7 @@ module kudu_fcov_cmt
     }
   endgroup
 
-  cg_ma_cmt u_cg_ma_cmt = new();
+  cg_ma_cmt u_cg_ma_cmt = new(fcov_mode(committer.CHERIoTEn));
 
   // The SVA twins of the illegal_bins above are in kudu_sva_cmt.
 

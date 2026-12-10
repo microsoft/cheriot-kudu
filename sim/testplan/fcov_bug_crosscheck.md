@@ -9,6 +9,15 @@ SPDX-License-Identifier: Apache-2.0
 Status: implemented on 2026-11-14 (see §7 for what was built and how it
 differs from the proposals below). §1–§6 are kept as the original review.
 
+Update (per-mode coverage): pmode is no longer a coverage axis. The pmode
+coverpoints (`cp_pmode`, `cp_cheri_pmode`, `cp_cheri_active`,
+`cp_sysctl_pmode`, `cp_dbg_wr_pmode`, `cp_operating_mode`) and every pmode
+cross (including `x_dbg_csr_pmode` and the pmode axis of `x_sysctl_mode`)
+were removed. PMODE=0, PMODE=1 and simv32 runs are collected into separate
+databases with mode-specific run-time ignore_bins; see `sim/fcov/README.md`
+"Operating modes and per-mode coverage". References to pmode crosses below
+are historical.
+
 Scope: the bind-based functional coverage model in `sim/fcov` at HEAD c708e3c,
 checked against every bug in `bug_logs.md`, `bug_logs_2.md`, `bug_logs_3.md`
 and `debug_bugs.md` (KUDU-001 .. KUDU-074).
@@ -139,7 +148,7 @@ infrastructure.
 | 022 | Exceptions in debug mode → mtvec | G | §3.1 `x_trap_dm`; §3.6 `ill_mcause_wr_in_dm` |
 | 023 | Illegal CSR does not trap in debug mode | G | §3.1 `x_trap_dm` (illegal_insn × debug) |
 | 024 | CLC no clrperm in debug mode | P | §3.4 `x_clrperm_dm` |
-| 025 | csrw dpc/dscratch dropped at PMODE=1 | P | §3.6 `x_dbg_csr_pmode` |
+| 025 | csrw dpc/dscratch dropped at PMODE=1 | P | §3.6 `x_dbg_csr_pmode` (now `cp_dbg_csr_wr`, rv32_only, scored in p0/rv32; `AssertNoDbgCsrWrInPmode` covers PMODE=1) |
 | 026 | Halt with empty IR saves stale dpc | P | issue `x_cp_irq_valid` exists for IRQ only; §3.2 `x_dbg_ir_valid` |
 | 027 | Debug entry overwrites MEPC | G | §3.6 `ill_mcause_wr_in_dm` covers the mcause/mepc side |
 | 028 | Stepping a trapping insn runs handler insn | G | §3.1 `x_step_trap` |

@@ -49,71 +49,122 @@ elaborate the unbound monitor as a root and fail its upward RTL references.
 
 ## Building
 
-### Operating modes and two hardware reports
+### Operating modes and per-mode coverage
 
-The hardware/runtime operating mode is **orthogonal to kudu_cfg**:
+The hardware/runtime operating mode is **orthogonal to kudu_cfg**. Every
+coverage-enabled simulation runs in exactly one **coverage mode**, chosen at
+time zero by **fcov_mode()** in **kudu_fcov_pkg.sv**:
 
-| Report domain | Operating mode | CHERIoTEn | cheri_pmode_i |
-|---|---|---:|---:|
-| RV32 | RV32-only configuration | 0 | Ignored (normally 0) |
-| CHERIoT | CHERIoT configuration, RV32-compatible mode | 1 | 0 |
-| CHERIoT | CHERIoT configuration, CHERIoT mode | 1 | 1 |
+| Simulation | CHERIoTEn | +PMODE | cheri_pmode_i | Coverage mode | Database suffix |
+|---|---:|---:|---|---|---|
+| **simv32** | 0 | ignored | 0 | **FCOV_RV32** | **_rv32** |
+| **simv** | 1 | 0 | 0 | **FCOV_RV32** | **_p0** |
+| **simv** | 1 | 1 (default) | 1 | **FCOV_CHERI** | **_p1** |
+| **simv** | 1 | 2 | switched by the test (0x8380_0180) | **FCOV_SWITCH** | **_p2** |
 
-CHERIoT-only coverpoints and crosses sample only in the third row.
-Shared integer/control/trap coverage continues in all applicable rows.
-Mixed points retain their common observations but qualify CHERIoT-only
-values. Mode-identification points such as **cp_operating_mode** are
-intentionally active in every mode. Instruction-specific coverage also uses
-saved decode/transaction information so a delayed event cannot acquire a
-CHERIoT interpretation merely from the current bus width or mode pin.
+Every covergroup takes the mode as a constructor argument (**fcov_mode_e
+fmode**) and removes the bins that cannot be meaningful in it with run-time
+**ignore_bins**:
 
-There are **two reports**, initially for **KuduCfg1** and eventually for every
-supported pipeline configuration: RV32-only hardware (**CHERIoTEn=0**) and
-CHERIoT-capable hardware (**CHERIoTEn=1**, the union of PMODE=0 and PMODE=1).
-Use fixed-mode runs and merge matching **{kudu_cfg, CHERIoTEn, coverage schema}**
-results, including both runtime modes within the CHERIoT report. Never merge
-the two hardware elaborations. Run mode-switch testing separately. Combining
-reports does not permit CHERI-only bins to sample RV32 runtime observations.
-Runtime **iff** conditions stop sampling but do not remove elaborated bins
-or automatically partition a database. CHERIoT-only goals are not applicable
-in the RV32 hardware report; they remain required in the combined CHERIoT
-report. Retain raw and applicability-adjusted scores.
+* **cheri_only** bins are ignored when **fmode == FCOV_RV32** (simv32 and
+  simv at PMODE=0): CHERIoT instructions, capability checks and faults, tag
+  and bounds observations, the CHERI execution paths (for example JALR in the
+  MULT pipeline), the CHERI-only CSRs (**MSHWM**, **MSHWMB**, **CDBG_CTRL**)
+  and similar. **cg_ir_decoder** (both instances) and **cg_ma_trvk** are not
+  constructed at all in this mode, so they are absent from the database.
+* **rv32_only** bins are ignored when **fmode == FCOV_CHERI**: encodings that
+  only exist in RV32 mode (AUIPC, **c.addi4spn**, **c.addi16sp**), CSRs that
+  CHERIoT mode replaces with SCRs (**MTVEC**, **MEPC**, **DPC**, **DSCRATCH0/1**),
+  JALR in the ALU stages (CHERIoT mode issues it to the mult pipeline), the
+  RV32 atomic-alignment fault, the RV32 mtval of an illegal instruction
+  (**cp_mtval.insn**: CHERIoT mode writes 0 for illegal and mode-error traps),
+  and similar. CHERIoT mode is RV32E (**ir_decoder** flags x16--x31 illegal),
+  so registers x16--x31 are also **rv32_only**: in **cg_ma_id**
+  (**cp_rs1_0/1**, **cp_rs2_0/1**, **cp_rf_waddr0/1/2** and their crosses),
+  **cg_ma_cmt** (**cp_waddr0/1/2_rv32**), **cg_ma_issue**
+  (**cp_reg_wrsv_q_hi**, **cp_fwd_wrsv_r16**--**r31**) and **cg_isa_instr**
+  (**cp_rd**).
+* **switch_only** bins are scored only in **FCOV_SWITCH**: **cp_mode**
+  (**to_cheri**, **to_rv32**) in **cg_ma_top** covers both run-time mode
+  transitions. **FCOV_SWITCH** ignores nothing else, so a mode-switch test is
+  scored against the union of both modes.
 
-**cp_operating_mode** retains the three named source bins but statically ignores
-the other hardware's values: RV32 hardware has only **rv32_only** as a goal;
-CHERIoT hardware has **rv32_compatible** and **cheriot**. The TOP/LSU **cp_pmode**
-and ID **cp_cheri_pmode** points sample both runtime values on CHERIoT hardware.
-On RV32-only hardware they do not sample and have zero instance weight because
-the mode pin is ignored. Their automatic bins can still appear in raw listings.
-Recompile and start fresh databases for this applicability/schema change.
+There are no pmode coverpoints or pmode crosses any more: the mode is a
+property of the database, not a coverage axis. An ignored bin is removed
+from the denominator, so each score is the score **for that mode**; a whole
+coverpoint that is entirely ignored has no bins and drops out of the score.
+Bins that are reachable in a mode but simply not yet hit (test gaps) are not
+tagged. The tags were checked against the per-mode hit data of the previous
+campaign: no bin hit in a mode is ignored in that mode.
+
+Because the ignored bins differ, the covergroup shapes differ, and **urg**
+cannot merge two modes: **never merge databases of different modes**, nor
+different hardware elaborations or pipeline configurations. Use a separate
+database per **{kudu_cfg, coverage mode}**. Runtime **iff** conditions still
+stop sampling where they did before; the ignores additionally remove the
+inapplicable bins from the score.
+
+VCS rules for writing a mode tag (verified with VCS Y-2026.03):
+
+* Coverpoint: **ignore_bins cheri_only = cp_x with (fmode == FCOV_RV32);**
+  for the whole point, or **... with (fmode == FCOV_RV32 && item inside {...})**
+  for some values. A partial overlap with a multi-value bin leaves the bin in
+  place, so the value set must match whole bins exactly.
+* Cross: only **ignore_bins n = x_y with (fmode == FCOV_RV32 && cp_a == V);**.
+  Never combine **binsof(...)** with a **with (fmode ...)** clause: VCS then
+  applies the ignore unconditionally.
+* A coverpoint-level ignore propagates to every cross built on it.
+* Transition bins cannot be filtered with **with**; use value pairs (as
+  **cp_mode** does with **{pmode_q, cheri_active}**, **cp_fatal_err** with
+  **fatal_prev** and **cp_cpuctrl_tsafe_en** with **tsafe_prev**).
+* Wildcard bins cannot be filtered with **with** either: VCS keeps them
+  scored. Write mode-tagged points with value bins, using
+  **bins b = cp_x with (item ...)** to express a pattern over a narrow
+  sampled value (for example **{insn[14:12], insn[6:0]}**). VCS compiles
+  such bins efficiently.
+* A per-instance **option.weight = 0** does not remove items from the type
+  score, so it cannot replace an ignore. Weight-0 diagnostics and tripwires
+  therefore also set **type_option.weight = 0**, so that urg's default
+  (type) score excludes them too. Configuration-dependent weights
+  (**CFG.X ? 1 : 0**) are per instance only and still count in the type score.
+
+**illegal_bins** are unchanged: they are design invariants in every mode.
+Configuration-only (**kudu_cfg**) weights are unchanged.
 
 The regression and DII runners partition both raw and accumulated coverage
-by hardware build, not runtime mode:
+by coverage mode:
 
-| Runner | CHERIoT hardware database | RV32-only hardware database |
-|---|---|---|
-| **run_dii/run_dii_rvfi.py** | **cov_kudu_cheriot.vdb** | **cov_kudu_rv32.vdb** |
-| **run/run_cov_regression.py** | **temp_cov_regression/cov_kudu_regr_cheriot.vdb** | **temp_cov_regression/cov_kudu_regr_rv32.vdb** |
+| Runner | simv +PMODE=0 | simv +PMODE=1 | simv +PMODE=2 | simv32 |
+|---|---|---|---|---|
+| **run_dii/run_dii_rvfi.py** | **cov_kudu_p0.vdb** (**--rv32**) | **cov_kudu_p1.vdb** (default) | n/a | **cov_kudu_rv32.vdb** (**--build rv32**) |
+| **run/run_cov_regression.py** | **cov_kudu_regr_p0.vdb** | **cov_kudu_regr_p1.vdb** | **cov_kudu_regr_p2.vdb** | **cov_kudu_regr_rv32.vdb** |
 
-DII **--build cheriot|rv32** defaults to **cheriot**. The existing **--rv32**
-still means **+PMODE=0** on CHERIoT-capable **simv**; without it the default
-is **simv +PMODE=1**. **--build rv32** selects **simv32 +PMODE=0**.
-Both runtime modes on **simv** accumulate into the CHERIoT hardware database.
+The partitions are defined once in **sim/scripts/coverage_builds.py**
+(**PARTITIONS**, **cov_partition()**). Each partition has its own raw
+database and is merged with the compile-time design database of its hardware
+build (**simv.vdb** for p0/p1/p2, **simv32.vdb** for rv32).
 
-The regression **--build all|cheriot|rv32** defaults to **all**. RV32 CoreMark
-and RISC-V tests run with PMODE=0 in both hardware builds when **all** is selected;
-CHERIoT/debug tests run only on CHERIoT hardware, with PMODE=1. Test labels and
-artifact paths distinguish hardware builds so the duplicated RV32 tests do not
-overwrite each other. Both runners pass **+PMODE** explicitly. Their **vcscomp**
-scripts compile both binaries. DII's **--compile** remains optional; the
-regression **always recompiles once before actual runs**, even with **--no_cov**.
+DII **--build cheriot|rv32** defaults to **cheriot**. **--rv32** means
+**+PMODE=0** on CHERIoT-capable **simv**; without it the default is
+**simv +PMODE=1**. **--build rv32** selects **simv32 +PMODE=0**.
+
+The regression **--build all|cheriot|rv32** defaults to **all**. RV32 CoreMark,
+the RV32 directed tests and the RISC-V tests run with PMODE=0 on both hardware
+builds when **all** is selected (p0 and rv32); CHERIoT/debug tests run only on
+CHERIoT hardware, with PMODE=1 (p1). A test with **+PMODE=2** would go to p2;
+the current suites have none (the pmode-switch test is
+**sim/tests_2/rtl_cov_pmode_switch**). Test labels and artifact paths
+distinguish hardware builds so the duplicated RV32 tests do not overwrite each
+other. Both runners pass **+PMODE** explicitly. Their **vcscomp** scripts
+compile both binaries. DII's **--compile** remains optional; the regression
+**always recompiles once before actual runs**, even with **--no_cov**.
 Its **--compile** flag is retained as a compatibility no-op, while **--conf**
-always applies. **--list** never compiles or creates output directories.
-Each build uses its own compile-time design base (**simv.vdb** or **simv32.vdb**).
-The regression accepts **--design_vdb** only with a single selected build,
-preventing one override from mixing the two elaborations. An override must match
-the newly compiled hardware/schema and contain design data only, not old runtime
-test records; relative override paths resolve from **sim/run**.
+always applies. **--list** never compiles or creates output directories, and
+prints each test's partition.
+The regression accepts **--design_vdb** only when one partition is selected,
+preventing one override from mixing modes or elaborations. An override must
+match the newly compiled hardware/schema and contain design data only, not old
+runtime test records; relative override paths resolve from **sim/run**.
 
 Run the regression from **sim/run** through **submit -i**:
 
@@ -130,9 +181,9 @@ temp_cov_regression/
     simv.vdb, simv32.vdb     # fresh compile-time coverage definitions
     csrc/, csrc32/           # separate compiler scratch
     compile_cheriot.log, compile_rv32.log
-  cov_kudu_regr_cheriot.vdb, cov_kudu_regr_rv32.vdb
+  cov_kudu_regr_p0.vdb, cov_kudu_regr_p1.vdb, cov_kudu_regr_rv32.vdb
   cov_temp/                 # raw per-invocation databases and merge staging
-  urgReport_cheriot/, urgReport_rv32/
+  urgReport_p0/, urgReport_p1/, urgReport_rv32/
   bin                       # symlink to sim/run/bin
   sim.<build>.<test>.<variant>.log
 ```
@@ -147,26 +198,27 @@ existing behavior, including DII. Fresh build directories prevent old runtime
 records or stale coverage definitions from contaminating the initial merge;
 previous build directories and old **sim/run** databases are not reused.
 
-**--cov_dir** is now a basename: **--cov_dir results/campaign.vdb** produces
-**results/campaign_cheriot.vdb** and/or **results/campaign_rv32.vdb**.
+**--cov_dir** is a basename: **--cov_dir results/campaign.vdb** produces
+**results/campaign_p0.vdb**, **_p1.vdb**, **_p2.vdb** and/or **_rv32.vdb**.
 An explicit relative **--cov_dir** remains relative to the runner's directory,
-independent of **--work_dir**. Only builds selected for the invocation are
-updated. **--cov_report** writes **urgReport_cheriot/** and/or
-**urgReport_rv32/** under the regression's **--work_dir**, or in DII's runner
-directory. **--keep_run_cov** retains build-specific raw databases; a raw
-database name collision is an error rather than permission to delete it.
-If a merge fails, its raw data is retained and other selected builds are
-still merged.
+independent of **--work_dir**. Only partitions selected for the invocation are
+updated. **--cov_report** writes **urgReport_<partition>/** under the
+regression's **--work_dir**, or in DII's runner directory. **--keep_run_cov**
+retains the per-partition raw databases; a raw database name collision is an
+error rather than permission to delete it. If a merge fails, its raw data is
+retained and the other selected partitions are still merged.
 
-Existing unsuffixed and **_pmode0/_pmode1** databases are left untouched:
-they are not migrated or used as merge bases. **cp_operating_mode** does not
-partition historical data. Continue to use different basenames for different
-pipeline configurations/build schemas and apply hardware-specific exclusions.
+Existing unsuffixed, **_pmode0/_pmode1** and **_cheriot** databases (the
+earlier scheme, which merged both pmodes into one CHERIoT database with pmode
+crosses) are left untouched: they are not migrated or used as merge bases,
+and their shape is incompatible with the per-mode model. Recompile and start
+fresh databases. Continue to use different basenames for different pipeline
+configurations.
 **Regression coverage starts clean on every coverage-enabled invocation.** After
 compilation and preflight succeed, and before the first simulation, the runner
-deletes only the selected **--cov_dir** hardware outputs. Every merge uses the
+deletes only the selected **--cov_dir** partition outputs. Every merge uses the
 current invocation's raw data and matching fresh design base (or **--design_vdb**
-override), never the previous result. Unselected hardware outputs, old raw
+override), never the previous result. Unselected partition outputs, old raw
 databases, old build directories and DII databases remain untouched. **--list**
 is read-only; **--no_cov** does not reset coverage. Compilation/preflight failure
 preserves previous results. Once reset succeeds, failed simulations still merge
@@ -267,7 +319,8 @@ unsealed, executable-format PCC (cperms 0x08-0x0f, 0x28-0x2f) reaches the
 ALU. A tagged capability also never has the reserved bit set or an exponent
 above 24 (cexp 1-6). Debug mode skips the PCC check, so it is excluded. These are execution
 acceptance observations, not retired operands or results. RV32 hardware
-gives the points zero weight, and runtime PMODE=0 does not sample them.
+does not sample them, and their **cheri_only** ignores remove them from the
+rv32 and p0 scores.
 AUIPCC still has no architectural CS1 operand in **cg_isa_operands**.
 The native **run_ex_semantics.py** regression checks both ALU instances,
 the conversion and acceptance/mode/reset/flush guards. It drives all 64 raw
@@ -396,28 +449,29 @@ forms no longer fill a 32-bit instruction's bin. This changes the coverage
 schema and weighting: use a new coverage database after recompiling rather
 than merging these coverpoints into a database from the previous layout.
 
-All **30 instruction-encoding coverpoints**, including CSR/SCR instructions,
-are crossed with **cp_cheri_active** in **x_*_pmode**. The mode axis uses the
-instruction's saved CHERI-active value at tracer enqueue (including the AMO
-sideband), not the live retirement pin or RVFI privilege **cp_mode**.
-CHERI-only points require CHERIoT hardware and saved mode/decode provenance;
-a later change of the live mode pin does not discard their retirement.
-The helper mode point has zero weight; the crosses contribute to coverage.
-Shared instructions require separate hits in both runtime modes within the
-combined CHERIoT hardware report. CHERI instructions require only mode 1;
-AUIPC, C.ADDI4SPN and C.ADDI16SP require only mode 0 because their mode-1
-encodings are CHERI aliases. These impossible combinations are statically
-ignored, not merely sampling-gated. RV32-only hardware constructs only the
-mode-0 axis and gives CHERI-only crosses zero weight. Interrupt-only records
-do not fill instruction-encoding points or their crosses.
+The **30 instruction-encoding coverpoints**, including CSR/SCR instructions,
+are scored directly; there are no instruction/mode crosses (see "Operating
+modes and per-mode coverage"). CHERI-only points sample on the instruction's
+saved CHERI-active value at tracer enqueue (including the AMO sideband), not
+the live retirement pin, and require CHERIoT hardware and saved mode/decode
+provenance; a later change of the live mode pin does not discard their
+retirement. The 10 CHERIoT encoding points are ignored as a whole
+(**cheri_only**) in **FCOV_RV32**. AUIPC (**cp_rv32i_u_type**), C.ADDI4SPN
+(the whole of **cp_rv32c_ciw_type**) and C.ADDI16SP (**cp_rv32c_ci_type**)
+are ignored (**rv32_only**) in **FCOV_CHERI**, because their mode-1 encodings
+are CHERI aliases. Interrupt-only records do not fill instruction-encoding
+points.
 
 **FC_ISA_OPERANDS** replaces the four unqualified source-register/value
 points with a separate instruction identity and operand axes. Its **165 named
 instruction identities** retain compressed forms and CHERI mode aliases.
 The encoding-set checker checks these identities against the original named
 instruction bins. All operand crosses have **at most four axes**.
-Only **x_instruction_pmode** includes the mode axis; the remaining goals
-combine the reachable values across supported modes. There is still one
+No operand cross has a mode axis. The instruction identity point
+**cp_instruction** (weight 1) ignores the CHERI identities in **FCOV_RV32**
+and the RV32-only aliases in **FCOV_CHERI**; operand goals of CHERI
+instructions and capability axes are likewise absent from an **FCOV_RV32**
+database. **FCOV_SWITCH** scores the union of both modes. There is still one
 **cg_isa_operands**. Its family-qualified crosses replace the generic
 operand crosses, partitioned into **arithmetic**, **muldiv**, **bitmanip**,
 **control** (branches/jumps), **memory**, **atomic**, **system** (including
@@ -429,7 +483,7 @@ and fields within each family.
 
 | Axes / purpose | Model |
 |---|---|
-| Instruction, saved mode | One two-way cross; impossible mode aliases are excluded. |
+| Instruction | **cp_instruction**; identities that do not exist in the database's mode are ignored. |
 | Instruction, integer source address, source data | Separate RS1 and RS2 crosses; each architectural register has a bin. Data classes are zero, one, minus one, signed minimum/maximum, other positive and other negative. Capability cursors never sample these classes. CHERI scalar RS2 inputs also cross the actual CS1 tag. |
 | Instruction, both source addresses or both source data classes | Only instructions with two actual source operands contribute goals. |
 | Instruction, integer operand bit length | Separate RS1/RS2 points for unsigned lengths 0--32, including CRRL/CRAM length inputs. |
@@ -554,8 +608,8 @@ the fault. Recognized issue-side traps still fill the instruction/mode cross.
 The tap calls the tracer's **fill_cmt_info()**, retains older/faulting records
 in a commit-error cycle, and handles both normal AMO completion and first-phase
 AMO errors. The final FIFO path prevents pre-revocation CLC tags from filling
-CD coverage. Helper operand points have zero weight; their qualified crosses
-carry the goals. Use fresh coverage databases after recompiling.
+CD coverage. Helper operand points have zero instance and type weight; their
+qualified crosses carry the goals. Use fresh coverage databases after recompiling.
 
 **Operand regression and maintenance.** `generate_isa_operand_crosses.py`
 checks the generated family-cross and permission-point block; `--write` regenerates it
@@ -821,8 +875,8 @@ the evaluated candidate was issued that cycle.
 The three CJALR error bits are independent: **{execute permission, sealing
 rules, tag}**. All eight combinations are normal coverage values, not illegal
 encodings. CHERI check/error points sample only in CHERIoT mode; neither
-RV32 runtime case contributes zero-error/check-disabled hits, including
-PMODE=0 runs contributing shared coverage to the combined CHERIoT report.
+RV32 runtime case contributes zero-error/check-disabled hits; in **FCOV_RV32**
+databases the CHERI error values are ignored.
 The JAL target-miss cause is filtered when **ChkBranchJALAddr** is disabled.
 JALR target coverage observes the masked target (**{r[31:1],1'b0}**), so odd
 low-bit values are illegal (**AssertSvaBrJalrTargetEven**).
@@ -908,20 +962,25 @@ instead of the six derived per-slot RAW/WAW/CHERI state points:
 
 | Coverpoints | Bins |
 |---|---|
-| **cp_reg_wrsv_q** | **r1** through **r31**, each matching its bit set |
+| **cp_reg_wrsv_q** | **r1** through **r15**, each matching its bit set |
+| **cp_reg_wrsv_q_hi** | **r16** through **r31** (**rv32_only**: ignored in CHERIoT mode) |
 | **cp_reg_cheri_trsv_q** | **r1** through **r15**, each matching its bit set |
 
 The inputs retain the RTL's **[31:1]** and **[15:1]** ranges and connect
 through the existing wildcard issuer bind. Sampling expressions pad bit zero
-and zero-extend as needed so the 32-bit wildcard positions match register
-numbers without shifting their meaning. The bins overlap: one sample counts
+and zero-extend as needed so the bin bit positions match register
+numbers without shifting their meaning. **cp_reg_cheri_trsv_q** samples the
+16-bit **{reg_cheri_trsv_q, 1'b0}** with value bins **rK = ... with
+(item[K])**, so that its **cheri_only** ignore applies (wildcard bins ignore it). The bins overlap: one sample counts
 every reserved register, not only one-hot bitmap values. No register-zero
 bin is created.
 
 Each point has an **x_cp_<signal>** cross with **cp_hazard**, which samples
 **hazard_q = ir_hazard & ir_valid_i**. Thus each reserved register is crossed
-with **none**, **ir0**, **ir1**, and **both**, giving 124 bins for
-**x_cp_reg_wrsv_q** and 60 for **x_cp_reg_cheri_trsv_q**.
+with **none**, **ir0**, **ir1**, and **both**, giving 60 bins each for
+**x_cp_reg_wrsv_q**, **x_cp_reg_wrsv_q_hi** (none in CHERIoT mode) and
+**x_cp_reg_cheri_trsv_q**. The upper half is a separate 16-bit point so that
+its whole-point mode ignore does not have to iterate 32-bit values.
 These are reservation-state observations on
 each rising clock edge outside reset, not claims that every reserved register
 caused the current instruction's hazard. No additional slot-valid gate is
@@ -1155,6 +1214,8 @@ one **two_hits** bin; weight **3 or 4** is illegal, backed by
 **$countones(wr_tag_match) <= 2**.
 **cp_resp_inval_two_matches** covers **resp_invalidate=1** while exactly two
 bits of **wr_tag_match** are set (a capability access matching both words).
+Only a capability access matches two lines, so this point, **two_hits** and
+**cp_update_invalid** **n_2** are **cheri_only**.
 **cp_unaligned_two_matches** covers a misaligned integer access that
 straddles words **addr** and **addr+4** (a word at offset 1-3 or a halfword
 at offset 3, the accesses load_store_unit splits) while both words are held
@@ -1208,8 +1269,8 @@ Request-side error coverage (**cp_cheri_req_err**, **cp_cheri_req_cause**,
 result attached by **lsu_if**) and decodes the cause with
 **cheri_pkg::vio_cause_enc**, so it uses the RTL's own cause priority.
 **check_ls_err** also flags misaligned LR/SC/AMO in every mode.
-**cp_atomic_align_fault_rv32** (PMODE=0 or RV32-only hardware) and
-**cp_atomic_align_fault_cheri** (CHERI mode only) cover LR, SC and the AMO read
+**cp_atomic_align_fault_rv32** (**rv32_only**: scored in p0 and rv32) and
+**cp_atomic_align_fault_cheri** (**cheri_only**: scored in p1) cover LR, SC and the AMO read
 phase taking that fault at the response. The AMO write phase is not a goal,
 because a faulting read phase never issues it.
 
@@ -1289,8 +1350,8 @@ Each write port has **cp_waddrN_cheri** and **cp_waddrN_rv32** points, sampled
 only when that port writes. The CHERI point requires **CHERIoTEn && PMODE**
 and has one bin per register **1--15**; the RV32 point requires the inverse
 effective mode and has one bin per register **1--31**. Thus RV32-only hardware
-always uses the RV32 points, regardless of the ignored mode pin. CHERI address
-points have zero weight on RV32-only hardware. Register zero is not a goal.
+always uses the RV32 points, regardless of the ignored mode pin. The CHERI
+address points are **cheri_only** (excluded in the rv32 and p0 scores). Register zero is not a goal.
 
 **cp_waddr0_eq_waddr1**, **cp_waddr1_eq_waddr2**, and
 **cp_waddr0_eq_waddr2** each record a nonzero, same-destination pair.
@@ -1315,15 +1376,23 @@ recheck its URG reports without running licensed tools.
 ## ISA coverage checks
 
 **python3 fcov/check_isa_encoding_sets.py** checks all 65,536 compressed
-encodings in both alias modes, the 165 operand identities, the 30 original
-instruction/mode crosses, the single operand instruction/mode cross, and
-the matching-field structure of all CS/CD crosses.
+encodings in both alias modes, the 165 operand identities, the per-mode
+**cheri_only**/**rv32_only** ignores of the encoding points and of
+**cp_instruction**, the absence of any pmode cross, and the matching-field
+structure of all CS/CD crosses.
 
-The older native instruction-mode runner depends on
-**tb_fcov_isa_modes.sv**, which is not present in this checkout. Its historical
-reports can still be checked read-only with
-**python3 fcov/run_isa_modes.py --check temp/isa_modes_RUN_DIRECTORY**.
-It is not an operand-rewrite regression. Native operand/classifier fixtures
+**python3 fcov/run_isa_operands.py** (from **sim**, via **submit -i**) runs the
+native operand fixture on both hardware builds. CHERIoT hardware runs at
+**+PMODE=2** (**FCOV_SWITCH**, the union) and additionally at **+PMODE=0** and
+**+PMODE=1**, whose goal counts must equal **isa_operand_reference.denominators
+(1, mode)** for every cross and **cp_instruction** (103,792 and 180,089 goals;
+the union has 245,591; RV32 hardware 103,792).
+
+The older native instruction-mode runner (**run_isa_modes.py**) was removed:
+its fixture **tb_fcov_isa_modes.sv** was never checked in, and it checked the
+pmode-cross model (**x_*_pmode**) that the per-mode scheme replaced. Per-mode
+encoding goals are checked by **check_isa_encoding_sets.py --classifiers**
+and the **cp_instruction** counts above. Native operand/classifier fixtures
 and DUT runs for this rewrite are isolated under
 **/home/scratch/fortress/kunyanliu/kudu_temp/isa_operands_TfPHiE/**; they preserve their reports and databases.
 Destination-field and post-revocation sampling fixtures are under
@@ -1354,7 +1423,10 @@ bin. The current scoreboard FIFO has depth eight; occupancy is observed before
 the edge's updates. This tap uses the RTL's simulation-only level counter.
 
 The owner is bound as **u_fcov_top**, with one **cg_ma_top** group reported as
-**FC_MA_TOP**. It includes **cp_fatal_err** and its five state/transition bins.
+**FC_MA_TOP**. It includes **cp_fatal_err** and its five state/transition
+bins. The point samples **{fatal_prev, rst_ni, cheri_fatal_err_o}**, where
+**fatal_prev** is the previous fatal-point sample, so that **raised** and
+**sticky** are value bins and its **cheri_only** ignore applies.
 The bus request points have no **ready_no_req** bin, there is no
 **cp_ibus_same_cycle_resp**, and **cp_fatal_err** has no
 **reset_after_fatal** bin; these were removed as non-goals.
@@ -1502,7 +1574,7 @@ match;
 | **FC_MA_ID** | **cg_ir_decoder**: **cp_hdrm_win**, **cp_ferr_word**, **cp_ferr_is_comp**, **x_hdrm_fetch_err**; **cg_ma_id**: **cp_b_near_miss0** | 070, 006 |
 | **FC_MA_LSU** | **cp_split_bus_err_phase/mtval**, **x_split_err_mtval**; **cp_csr_noasr_cls/out**, **x_csr_asr**; **cp_mshwm_upd_src**; **cp_resp_clrperm_any**, **x_clrperm_dm**; **cp_amo_bus_err_phase/cause**, **x_amo_bus_err_cause**, **cp_amo_cheri_cause** | 008, 017, 018, 024, 032, 037, 052, 061 |
 | **FC_MA_LSU** dcache | **cp_inflight_cls/rel/hit**, **x_inflight_fwd**, **x_inflight_cap** (load forwarding while an earlier request is in flight) | 014, 033, 050 |
-| **FC_ISA_CSR** | **cp_dbg_csr_wr**, **cp_dbg_wr_pmode**, **x_dbg_csr_pmode**; **cp_save_kind**, **cp_dm_trap_m_write**; **cp_mshwm_wr_to_store**; **cp_minstret_inc**, **cp_mstatush** | 025, 022/027, 016, 019, 042 |
+| **FC_ISA_CSR** | **cp_dbg_csr_wr** (pmode axis removed: **rv32_only** in **FCOV_CHERI**); **cp_save_kind**, **cp_dm_trap_m_write**; **cp_mshwm_wr_to_store**; **cp_minstret_inc**, **cp_mstatush** | 025, 022/027, 016, 019, 042 |
 
 In total 46 coverpoints, 19 crosses and 9 assertions were added. New
 connections use **.*** (new ports on **kudu_fcov_csr**, **kudu_fcov_dcache**
@@ -1514,8 +1586,9 @@ toward the score: **cp_step_with_ie**, **cp_minstret_inc** (KUDU-019, open),
 **cp_mstatush** (KUDU-042, open), **cp_dbg_src_q**, **x_dbg_src_cause**,
 **cp_mtval_unexpected**, **cp_irq_withdrawn** (KUDU-072/073 waived),
 **cp_csr_noasr_out**, **cp_resp_clrperm_any**, **cp_amo_bus_err_cause** and
-the three **cp_inflight_*** points (their crosses carry the goal). A tripwire
-should stay empty until its bug is fixed; then give it weight 1.
+the three **cp_inflight_*** points (their crosses carry the goal). Each sets
+both **option.weight = 0** and **type_option.weight = 0**. A tripwire
+should stay empty until its bug is fixed; then remove both weights.
 
 **New illegal bins and their assertions.**
 
@@ -1538,7 +1611,7 @@ immediate assertions are checked in simulation only.
 
 | Group | Illegal bin(s) | Assertion | Invariant |
 |---|---|---|---|
-| csr | mpp/priv/dcsr_prv reserved, **cp_entering**, **cp_stepie**, **cp_dcsr_nmip**, **cp_step_with_ie**, **x_dbg_csr_pmode** | **AssertDbgEnteringTiedOff**, **AssertNoDbgCsrWrInPmode** | Tied-off debug inputs and legalised privilege fields |
+| csr | mpp/priv/dcsr_prv reserved, **cp_entering**, **cp_stepie**, **cp_dcsr_nmip**, **cp_step_with_ie**, **cp_dbg_csr_wr** in **FCOV_CHERI** | **AssertDbgEnteringTiedOff**, **AssertNoDbgCsrWrInPmode** | Tied-off debug inputs and legalised privilege fields |
 | csr | **cp_mshwm_wr_to_store.same_cycle** | **AssertNoMshwmCsrWrWithLsuWr** | No MSHWM CSR write in the same cycle as an LSU update |
 | alu | **cp_ds.rdy_no_out**, **cp_wb.idle** | **AssertAluDsRdyValid**, **AssertAluWbIdleRdy** | Pipeline ready/valid handshake |
 | alu | **cp_auipcc_pcc_tag.untagged**, **cp_auipcc_pcc_cperms.not_executable**, **cp_auipcc_pcc_otype.sealed** | **AssertAuipccPccExecutable** | Outside debug mode AUIPCC's PCC is tagged, unsealed and executable |

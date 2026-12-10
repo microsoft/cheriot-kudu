@@ -20,7 +20,7 @@ class IssueSamplingTests(unittest.TestCase):
         row = groups["FC_MA_ISSUE"]
         self.assertEqual([row[k] for k in
                           ("types", "new_decls", "cps", "crosses", "bins",
-                           "illegal_bins", "ignore_bins")], [1, 1, 113, 17, 440, 10, 11])
+                           "illegal_bins", "ignore_bins")], [1, 1, 114, 18, 445, 28, 50])
 
     def test_all_forwarding_pairs_are_normal_in_every_register(self):
         for r in range(1, 32):
@@ -49,7 +49,7 @@ class IssueSamplingTests(unittest.TestCase):
         source = strip_comments(self.source)
         group = re.search(r"\bcovergroup cg_ma_issue\b(.*?)\bendgroup\b", source, re.S)[1]
         declarations = list(re.finditer(r"\b(\w+)\s*:\s*(coverpoint|cross)\b", group))
-        self.assertEqual(len(declarations), 130)
+        self.assertEqual(len(declarations), 132)
         for index, match in enumerate(declarations):
             end = declarations[index + 1].start() if index + 1 < len(declarations) else len(group)
             declaration = group[match.end():end]

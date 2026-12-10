@@ -17,12 +17,19 @@ The model is described on the [Functional coverage model](fcov.md) page.
 
 | Flow | Database | Inputs |
 |---|---|---|
-| [run_cov_regression.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run/run_cov_regression.py) | cov_kudu_regr.vdb (sim/run) | Mini and riscv suites |
-| [run_dii_rvfi.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run_dii/run_dii_rvfi.py) | cov_kudu.vdb (sim/run_dii) | Archived TestRIG ELFs |
+| [run_cov_regression.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run/run_cov_regression.py) | cov_kudu_regr_{p0,p1,p2,rv32}.vdb (work directory) | Mini and riscv suites |
+| [run_dii_rvfi.py](https://github.com/microsoft/cheriot-kudu/blob/main/sim/run_dii/run_dii_rvfi.py) | cov_kudu_{p0,p1,rv32}.vdb (sim/run_dii) | Archived TestRIG ELFs |
 | TestRIG campaigns | Campaign databases, merged from raw inputs | TestRIG templates, directed and stress tests |
 
+Coverage is kept in one database per operating mode: p0 (simv +PMODE=0),
+p1 (simv +PMODE=1), p2 (simv +PMODE=2, mode-switch tests) and rv32 (simv32).
+Each mode ignores the bins that are meaningless in it at run time (CHERIoT-only
+bins in p0/rv32, RV32-only bins in p1), so the modes never merge; see
+sim/fcov/README.md, "Operating modes and per-mode coverage". The merged
+results below predate this scheme.
+
 Each flow merges with urg into a persistent database, using the build's
-simv.vdb as the first design base. A database carries the design data of
+simv.vdb or simv32.vdb as the first design base. A database carries the design data of
 the build it was created from, so after an RTL or coverage-model change a
 fresh database must be started. Merging databases from different
 elaborations can append duplicate module shapes and lower the scores; after

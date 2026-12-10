@@ -9,6 +9,38 @@ package kudu_fcov_pkg;
   import super_pkg::*;
 
   // --------------------------------------------------------------------------
+  // Coverage mode of a run (see "Per-mode coverage" in README.md).
+  //
+  // Fixed at time 0 from the build and +PMODE (decoded as in tb_kudu_top):
+  //   FCOV_RV32   simv32 (CHERIoTEn=0), or simv with +PMODE=0
+  //   FCOV_CHERI  simv with +PMODE=1 (the testbench default)
+  //   FCOV_SWITCH simv with +PMODE=2 (run-time pmode switching tests only)
+  // Every covergroup takes the mode as its constructor argument fmode and
+  // removes the bins that cannot occur in it with run-time ignore_bins:
+  //   ignore_bins cheri_only = <item> with (fmode == FCOV_RV32 [&& ...]);
+  //   ignore_bins rv32_only  = <item> with (fmode == FCOV_CHERI [&& ...]);
+  // Each mode therefore has a different covergroup shape, and coverage of the
+  // modes is kept in separate databases.
+  // --------------------------------------------------------------------------
+  typedef enum bit [1:0] {FCOV_RV32, FCOV_CHERI, FCOV_SWITCH} fcov_mode_e;
+
+  // Modules without a CHERIoTEn parameter use the build define, which the
+  // testbench and check_syntax.py keep aligned with CHERIoTEn.
+`ifdef CHERIoT
+  localparam bit FcovBuildCheriot = 1'b1;
+`else
+  localparam bit FcovBuildCheriot = 1'b0;
+`endif
+
+  function automatic fcov_mode_e fcov_mode(bit cheriot_en = FcovBuildCheriot);
+    int unsigned pmode = 1;
+    if (!cheriot_en) return FCOV_RV32;
+    void'($value$plusargs("PMODE=%d", pmode));
+    if (pmode == 2) return FCOV_SWITCH;
+    return pmode[0] ? FCOV_CHERI : FCOV_RV32;
+  endfunction
+
+  // --------------------------------------------------------------------------
   // Instruction category (Appendix A of the coverage plan).
   //
   // Shared category axis for decode, execution and instruction-context

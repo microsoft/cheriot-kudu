@@ -118,7 +118,7 @@ def check_operands():
     decoder = re.search(
         r"function automatic isa_instr_e instruction_id\b(.*?)endfunction", ISA, re.S)[1]
     encoding_groups = ISA[ISA.index("    cp_rv32i_u_type:"):
-                          ISA.index("    // Cross every instruction encoding")]
+                          ISA.index("    // 6.5 Architectural operands and results")]
     instructions = []
     for match in re.finditer(
             r"(?:wildcard\s+)?bins\s+(\w+)\s*=\s*\{([^}]+)\}"
@@ -152,13 +152,14 @@ def check_operands():
     assert set(re.findall(r"\b(cp_cd_\w+):\s*coverpoint", operands)) == {"cp_cd_tag"}
     family_axes = [(name.split("_")[1], tuple(sorted(axes))) for name, axes in schema.items()]
     assert len(family_axes) == len(set(family_axes)), "redundant operand cross axes within a family"
-    assert len(operand_crosses) == len(schema) + 1
-    assert [(name, [axis.strip() for axis in axes.split(",")])
-            for name, axes in operand_crosses if "cp_pmode" in axes] == [
-                ("x_instruction_pmode", ["cp_instruction", "cp_pmode"])]
+    assert len(operand_crosses) == len(schema)
+    assert "cp_pmode" not in operands and "x_instruction_pmode" not in operands
+    # cp_instruction is scored; its per-mode goals come from run-time ignores.
+    for label, mode, polarity in (("cheri_only", "FCOV_RV32", 0), ("rv32_only", "FCOV_CHERI", 1)):
+        assert re.search(rf"ignore_bins {label} = cp_instruction with\s*"
+                         rf"\(fmode == {mode} && !instruction_mode\(isa_instr_e'\(item\), {polarity}\)\);",
+                         operands), label
     for name, axes in operand_crosses:
-        if name == "x_instruction_pmode":
-            continue
         assert [axis.strip() for axis in axes.split(",")] == schema[name]
         assert len(schema[name]) == len(set(schema[name]))
     for fragment in (
@@ -171,7 +172,7 @@ def check_operands():
             "if (!t.rvfi.valid) return;"):
         assert fragment in ISA, fragment
     print(f"PASS: 165 operand identities match encoding bins; "
-          f"{len(operand_crosses)} operand crosses, mode only crossed with instruction; "
+          f"{len(operand_crosses)} operand crosses, per-mode instruction goals; "
           "family schema and unique axes")
 
 
@@ -193,7 +194,7 @@ def check_encodings():
     assert re.search(r"bins\s+irq_fast\s*=\s*\{\[6'h30:6'h3e\]\};", CSR)
     assert "iff (!t.ir_dec.cheri_op.auipcc)" in ISA
     assert ISA.count("iff (!t.ir_dec.cheri_op.cincaddrimm)") == 2
-    assert ISA.count("cheri_mode && has_legal_cheri_op(t.ir_dec)") == 20
+    assert ISA.count("cheri_mode && has_legal_cheri_op(t.ir_dec)") == 10
     for guard in (
             "wire cheri_cov_en = kudu_top.CHERIoTEn && tracer.cheri_pmode_i;",
             "trace_cheri_mode_q[tracer.wr_ptr] <= cheri_cov_en;",
@@ -204,19 +205,21 @@ def check_encodings():
         assert guard in ISA, guard
     instruction_points = re.findall(
         r"\b(cp_\w+):\s*coverpoint\s+t\.rvfi\.insn(?:\[15:0\])?", ISA)
-    mode_crosses = re.findall(
-        r"\b(x_\w+_pmode):\s*cross\s+(cp_\w+),\s*cp_cheri_active", ISA)
     assert len(instruction_points) == 30
-    assert len(mode_crosses) == len(instruction_points)
-    assert sorted(point for _, point in mode_crosses) == sorted(instruction_points)
-    assert "cp_cheri_active: coverpoint cheri_active" in ISA
-    assert "bins mode[] = {[0:kudu_top.CHERIoTEn]};" in ISA
-    assert ISA.count("ignore_bins rv32_mode = binsof(cp_cheri_active) intersect {0};") == 10
-    assert "binsof(cp_rv32i_u_type.auipc)" in ISA
-    assert "binsof(cp_rv32c_ci_type.c_addi16sp)" in ISA
+    # pmode is no longer a coverage axis: each run scores one mode (fcov_mode).
+    assert not re.search(r"\bx_\w+_pmode\b|\bcp_cheri_active\b", ISA)
+    cheri_points = [point for point in instruction_points if point.startswith(("cp_cheriot_", "cp_cscrrw"))]
+    assert len(cheri_points) == 10
+    for point in cheri_points:
+        assert f"ignore_bins cheri_only = {point} with (fmode == FCOV_RV32);" in ISA, point
+    # RV32 encodings that CHERI mode decodes as AUIPCC / C.INCADDR*.
+    assert re.search(r"ignore_bins rv32_only = cp_rv32i_u_type with\s*"
+                     r"\(fmode == FCOV_CHERI && item\[6:0\] == 7'b0010111\)", ISA)
+    assert "ignore_bins rv32_only = cp_rv32c_ciw_type with (fmode == FCOV_CHERI);" in ISA
+    assert re.search(r"ignore_bins rv32_only = cp_rv32c_ci_type with \(fmode == FCOV_CHERI &&", ISA)
     check_operands()
     print("PASS: 33 compressed bins, all 65,536 words in both alias modes; "
-          "fast IRQ range, saved-metadata guards and 30 instruction-mode crosses")
+          "fast IRQ range, saved-metadata guards and per-mode instruction ignores")
 
 
 def check_classifiers():

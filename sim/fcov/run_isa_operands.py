@@ -61,6 +61,11 @@ def instance_report(path):
         "Summary for Group ", 1)[0]
 
 
+def report_rows(report):
+    return {line.split()[0]: line.split()[1:] for line in report.splitlines()
+            if re.match(r"^(?:cp_|x_)\w+\s+\d", line)}
+
+
 def cross_hits(report, name, dimensions):
     section = report.split(f"Summary for Cross {name}\n")[1].split("Summary for ", 1)[0]
     if "Covered bins" not in section:
@@ -82,10 +87,21 @@ def points(report, name):
 
 
 def check(root):
-    schema = {"x_instruction_pmode": ["cp_instruction", "cp_pmode"], **generate()[1]}
+    schema = generate()[1]
+    # hw1 single-mode builds: goal counts only (fcov_mode from +PMODE).
+    for mode in (0, 1):
+        expected_goals, _ = ref.denominators(1, mode)
+        rows = report_rows(instance_report(root / "hw1" / f"bins_pmode{mode}_report/grpinfo.txt"))
+        assert {n for n in rows if n.startswith("x_")} == set(schema)
+        for name in [*schema, "cp_instruction"]:
+            assert int(rows[name][0]) == expected_goals[name], (
+                "pmode", mode, name, rows[name][0], expected_goals[name])
+        print(f"PASS hw1 PMODE={mode}: {sum(expected_goals.values())} exact goals", flush=True)
     for hw in (0, 1):
+        # hw1 runs at +PMODE=2 (FCOV_SWITCH), which scores both pmodes.
         expected_goals, _ = ref.denominators(hw)
-        assert not {n: c for n, c in expected_goals.items() if c and n not in schema}
+        assert not {n: c for n, c in expected_goals.items()
+                    if c and n not in schema and n != "cp_instruction"}
         reports = {}
         for case in CASES:
             build = root / f"hw{hw}"
@@ -93,16 +109,18 @@ def check(root):
             if case == "semantics":
                 continue
             report = reports[case] = instance_report(build / f"{case}_report/grpinfo.txt")
-            rows = {line.split()[0]: line.split()[1:] for line in report.splitlines()
-                    if re.match(r"^(?:cp_|x_)\w+\s+\d", line)}
+            rows = report_rows(report)
             assert {n for n in rows if n.startswith("x_")} == set(schema)
             assert {n for n in rows if n.startswith("cp_cd_")} == {"cp_cd_tag"}
-            for name in schema:
+            for name in [*schema, "cp_instruction"]:
                 assert int(rows[name][0]) == expected_goals[name], (
                     hw, case, name, rows[name][0], expected_goals[name])
-                actual = cross_hits(report, name, len(schema[name]))
-                assert int(rows[name][2]) == len(actual), (hw, case, name, rows[name], actual)
-            assert all(row[5] == "0" for n, row in rows.items() if n.startswith("cp_"))
+                if name in schema:
+                    actual = cross_hits(report, name, len(schema[name]))
+                    assert int(rows[name][2]) == len(actual), (hw, case, name, rows[name], actual)
+            assert all(row[5] == "0" for n, row in rows.items()
+                       if n.startswith("cp_") and n != "cp_instruction")
+            assert rows["cp_instruction"][5] == "1"
         report = reports["families"]
         expected_pairs = ref.pair_hits(hw)
         for name, axes in schema.items():
@@ -167,7 +185,7 @@ def check(root):
                 insn = key[0][9:].lower()
                 encoding = encoding_by_name[insn]
                 roles = ref.sources(insn, encoding)
-                assert name == "x_instruction_pmode" or name.startswith(f"x_{ref.category(insn, encoding)}_")
+                assert name.startswith(f"x_{ref.category(insn, encoding)}_")
                 for s in (0, 1):
                     if any(a.startswith(f"cp_rs{s+1}_") or a.startswith(f"cp_cs{s+1}_") for a in axes):
                         assert roles[s], (name, key)
@@ -218,7 +236,7 @@ def check(root):
         for name, goals in expected_goals.items():
             family = next((f for f in ("arithmetic", "muldiv", "bitmanip", "control",
                                        "memory", "atomic", "system", "cheri")
-                           if name.startswith("x_" + f + "_")), "mode")
+                           if name.startswith("x_" + f + "_")), "instruction")
             totals[family] += goals
         print(f"PASS hw{hw}: {len(schema)} crosses; {sum(expected_goals.values())} exact goals; {dict(totals)}",
               flush=True)
@@ -257,13 +275,16 @@ def main():
         if hw:
             cmd.append("+define+CHERIoT")
         run(cmd + sources, build, "compile.log")
-        for case in CASES:
-            run(["submit", "-i", "./simv", f"+CASE={case}", "-cm", "line+cond",
-                 "-cm_dir", f"{case}.vdb"], build, f"{case}.log")
+        runs = [(case, case, ["+PMODE=2"] if hw else []) for case in CASES]
+        if hw:
+            runs += [("bins", f"bins_pmode{m}", [f"+PMODE={m}"]) for m in (0, 1)]
+        for case, tag, plusargs in runs:
+            run(["submit", "-i", "./simv", f"+CASE={case}", *plusargs, "-cm", "line+cond",
+                 "-cm_dir", f"{tag}.vdb"], build, f"{tag}.log")
             if case != "semantics":
                 run(["submit", "-i", "urg", "-full64", "-dir", "simv.vdb",
-                     f"{case}.vdb", "-format", "text", "-report", f"{case}_report"],
-                    build, f"{case}_urg.log")
+                     f"{tag}.vdb", "-format", "text", "-report", f"{tag}_report"],
+                    build, f"{tag}_urg.log")
     check(root)
     print(f"Native validation complete: {root}", flush=True)
 

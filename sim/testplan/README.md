@@ -208,49 +208,63 @@ Kudu has **three major hardware-configuration/runtime-mode combinations**.
 This axis is independent of the pipeline configuration selected by
 **kudu_cfg_t**:
 
-| Report domain | Operating mode | CHERIoTEn | cheri_pmode_i | Meaning |
-|---|---|---:|---:|---|
-| **RV32** | RV32-only configuration | 0 | Ignored; normally 0 | CHERIoT hardware disabled |
-| **CHERIoT** | CHERIoT configuration, RV32-compatible mode | 1 | 0 | CHERIoT-capable hardware executing with CHERIoT behavior disabled |
-| **CHERIoT** | CHERIoT configuration, CHERIoT mode | 1 | 1 | CHERIoT-capable hardware executing with CHERIoT behavior enabled |
+| Report | Operating mode | CHERIoTEn | +PMODE / cheri_pmode_i | Coverage mode | Meaning |
+|---|---|---:|---|---|---|
+| **rv32** | RV32-only configuration (**simv32**) | 0 | Ignored; normally 0 | FCOV_RV32 | CHERIoT hardware disabled |
+| **p0** | CHERIoT configuration, RV32-compatible mode | 1 | 0 | FCOV_RV32 | CHERIoT-capable hardware executing with CHERIoT behavior disabled |
+| **p1** | CHERIoT configuration, CHERIoT mode | 1 | 1 | FCOV_CHERI | CHERIoT-capable hardware executing with CHERIoT behavior enabled |
+| **p2** | CHERIoT configuration, run-time mode switching | 1 | 2 (switched by the test) | FCOV_SWITCH | Mode-switch tests only |
 
-Functional coverage has **two reports**, one per hardware elaboration, with
-separate databases, applicable goals, exclusions and closure results.
-The CHERIoT report combines PMODE=0 and PMODE=1 coverage; the RV32 report covers
-CHERIoTEn=0 only. Do not combine the two hardware builds, even for RV32 tests.
+Functional coverage has **one report per coverage mode** (rv32, p0, p1 and,
+for mode-switch tests, p2), each with its own database, applicable goals,
+exclusions and closure result. Bins that cannot be meaningful in a mode are
+removed from that mode's score at run time (see the PMODE strategy below). Never merge two of
+these databases, even for RV32 tests on both hardware builds: their
+covergroup shapes differ.
 The current campaign focuses on **KuduCfg1**. The eventual target is the same
 two-report structure for **every supported kudu_cfg** (KuduCfg1/2/3),
 not a single score merged across pipelines.
 Record the actual elaborated configuration, not merely a command-line label.
 
-**PMODE strategy:** PMODE=0 and PMODE=1 are not separate campaigns, runs or
-reports. Tests at either PMODE merge into the one CHERIoT database. Where a
-goal depends on the runtime mode, the coverage model expresses this with a
-cross against the PMODE or CHERI-active coverpoint, for example ISA
-**x_instruction_pmode** and the **x_rv32i_*_type_pmode** crosses. The mode
-coverpoints themselves are TOP/LSU **cp_pmode** and ID **cp_cheri_pmode**. Add
-such a cross whenever a requirement must be met in a specific mode. Without
-one, a merged bin or code-coverage hit says nothing about the mode it was hit
-in.
+**PMODE strategy:** CHERIoT hardware runs PMODE=0 and PMODE=1 as separate
+runs, collected into separate databases (p0 and p1). There are **no pmode
+coverpoints and no pmode crosses**: the mode is a property of the database,
+not a coverage axis. Each covergroup is constructed with the run's coverage
+mode (**fcov_mode()** in **sim/fcov/kudu_fcov_pkg.sv**, from CHERIoTEn and
+**+PMODE**) and ignores inapplicable bins at run time:
 
-Within the combined CHERIoT report, all 30 ISA instruction-encoding
-coverpoints are crossed with the instruction-associated **cheri_active** mode.
-Shared instruction bins require hits in both modes; CHERI-only instructions
-require mode 1, while AUIPC, C.ADDI4SPN and C.ADDI16SP require mode 0.
-Impossible instruction/mode combinations are ignored in the crosses.
-RV32-only hardware requires only mode 0. **FC_ISA_OPERANDS** has one
-instruction/saved-mode cross; its other crosses omit mode. They cover only
-applicable sources, immediates and capability results, pairing corresponding
-CS1/CS2 and CD subfields with instruction identity. Crosses are partitioned by
-arithmetic, multiply/divide, bit manipulation, control, memory, atomic, system
-and CHERI instruction families. Genuine scalar values exclude capability
-cursors; applicable CHERI crosses add the actual CS1 tag. No operand cross
-exceeds four axes, and source-free operations never acquire dummy sources.
+* **cheri_only** bins (CHERIoT instructions, capability checks and faults,
+  CHERI-only CSRs and execution paths) are excluded in FCOV_RV32, i.e. from
+  the p0 and rv32 scores. **cg_ir_decoder** and **cg_ma_trvk** are not
+  constructed in FCOV_RV32.
+* **rv32_only** bins (AUIPC, C.ADDI4SPN, C.ADDI16SP, MTVEC/MEPC/DPC/DSCRATCH0/1
+  accesses, ALU-stage JALR, the RV32 atomic-alignment fault and RV32 mode-error
+  mtval, and similar) are excluded in FCOV_CHERI, i.e. from the p1 score.
+* **switch_only**: **cp_mode** (**to_cheri**, **to_rv32**) in **FC_MA_TOP** is
+  scored only in FCOV_SWITCH (+PMODE=2, p2), which excludes nothing else.
+
+Only bins that are architecturally or structurally impossible in a mode are
+tagged; reachable-but-unhit bins remain goals. The tags were checked against
+the previous campaign's per-mode hit data: no tag excludes a bin that was hit
+in that mode.
+
+The 30 ISA instruction-encoding coverpoints are scored directly in every
+mode, with the CHERIoT encoding points excluded in FCOV_RV32 and the
+AUIPC/C.ADDI4SPN/C.ADDI16SP bins excluded in FCOV_CHERI (their mode-1
+encodings are CHERI aliases). **FC_ISA_OPERANDS** has an instruction-identity
+point (**cp_instruction**) with the same per-mode exclusions; its crosses
+omit mode. They cover only applicable sources, immediates and capability
+results, pairing corresponding CS1/CS2 and CD subfields with instruction
+identity. Crosses are partitioned by arithmetic, multiply/divide, bit
+manipulation, control, memory, atomic, system and CHERI instruction
+families. Genuine scalar values exclude capability cursors; applicable CHERI
+crosses add the actual CS1 tag. No operand cross exceeds four axes, and
+source-free operations never acquire dummy sources.
 
 | Dimension | Planned coverage |
 |---|---|
 | Pipeline configuration | KuduCfg1 initially; eventually all supported KuduCfg1/2/3 elaborations, with both hardware reports above |
-| Hardware/runtime mode | Separate RV32-only and CHERIoT hardware reports; combine both runtime modes only within CHERIoT hardware, preserving instruction-associated mode information for delayed/retired events |
+| Hardware/runtime mode | Separate rv32, p0 and p1 reports (plus p2 for mode-switch tests), preserving instruction-associated mode information for delayed/retired events |
 | Instruction set | RV32I/M/C and enabled A/B operations, CHERIoT operations and compressed forms, CSRs, legal operands and architecturally specified traps |
 | Dependencies | RAW/WAW, per-register write/CHERI reservations crossed with slot hazards, forwarding/reservation bit pairs, x0, source/destination aliasing, simultaneous writes, ready/stalled pipeline combinations and both physical-to-logical slot mappings |
 | Control flow | All six branch conditions, signed/unsigned boundaries, taken/not-taken, prediction direction/target errors, issued branch-misprediction events in each slot, JAL/CJALR, flush and recovery |
@@ -278,40 +292,40 @@ modes. Mixed points gate their CHERIoT-specific values without dropping
 ordinary RV32 observations. Mode-identification points are intentionally
 active across modes.
 
-Keep the mode fixed within each sign-off run and merge only matching
-**{kudu_cfg, CHERIoTEn, coverage schema}** results, combining both runtime
-modes within the CHERIoT report. Mode-switch tests are a separate campaign,
-not a substitute for exercising both runtime modes. CHERIoT-only goals are
-**not applicable**, rather than uncovered requirements, in the RV32-only
-hardware report; they remain required in the combined CHERIoT report.
-The union does not license CHERI-only hits from RV32 runtime observations.
-Runtime sampling guards do not remove bins from VCS's elaborated denominator;
-retain raw and applicability-adjusted scores with reviewed exclusions.
+Keep the mode fixed within each sign-off run (except p2 mode-switch tests)
+and merge only matching **{kudu_cfg, coverage mode, coverage schema}**
+results. Mode-switch tests are a separate campaign, not a substitute for
+exercising both runtime modes. CHERIoT-only goals are **not applicable**,
+rather than uncovered requirements, in the p0 and rv32 reports, and RV32-only
+goals are not applicable in the p1 report; the run-time ignores remove them
+from the respective denominators. Runtime sampling guards alone do not remove
+bins from VCS's denominator; that is why the ignores exist.
 
 The regression and DII runners separate raw collection and accumulated
-databases by hardware build, not PMODE:
+databases by coverage mode (partitions in **sim/scripts/coverage_builds.py**):
 
-| Runner | CHERIoT hardware database | RV32-only hardware database |
-|---|---|---|
-| Regression | **cov_kudu_regr_cheriot.vdb** | **cov_kudu_regr_rv32.vdb** |
-| DII | **cov_kudu_cheriot.vdb** | **cov_kudu_rv32.vdb** |
+| Runner | p0 (simv +PMODE=0) | p1 (simv +PMODE=1) | p2 (simv +PMODE=2) | rv32 (simv32) |
+|---|---|---|---|---|
+| Regression | **cov_kudu_regr_p0.vdb** | **cov_kudu_regr_p1.vdb** | **cov_kudu_regr_p2.vdb** | **cov_kudu_regr_rv32.vdb** |
+| DII | **cov_kudu_p0.vdb** (**--rv32**) | **cov_kudu_p1.vdb** | n/a | **cov_kudu_rv32.vdb** (**--build rv32**) |
 
 **--cov_dir** supplies a basename: **results/campaign.vdb** produces
-**results/campaign_cheriot.vdb** and/or **results/campaign_rv32.vdb**.
-**--cov_report** generates **urgReport_cheriot/** and/or **urgReport_rv32/**
-for the builds selected. Historical unsuffixed and **_pmode0/_pmode1** databases
-remain untouched: no migration and no use as merge inputs.
+**results/campaign_p0.vdb**, **_p1.vdb**, **_p2.vdb** and/or **_rv32.vdb**.
+**--cov_report** generates **urgReport_<partition>/** for the partitions
+selected. Historical unsuffixed, **_pmode0/_pmode1** and **_cheriot**
+databases remain untouched: no migration and no use as merge inputs (their
+shape is incompatible).
 
 Regression **--build all|cheriot|rv32** defaults to **all**. Under **all**, RV32
-CoreMark and RISC-V tests run with PMODE=0 on both hardware builds; CHERIoT/debug
-tests run only on CHERIoT hardware with PMODE=1. Labels and artifact paths
+CoreMark and RISC-V tests run with PMODE=0 on both hardware builds (p0 and
+rv32); CHERIoT/debug tests run only on CHERIoT hardware with PMODE=1 (p1). Labels and artifact paths
 distinguish builds. DII **--build cheriot|rv32** defaults to **cheriot**:
 **--rv32** retains its runtime meaning, selecting **simv +PMODE=0** on CHERIoT
 hardware instead of default **simv +PMODE=1**. **--build rv32** selects
 **simv32 +PMODE=0**. The **vcscomp** scripts already build both binaries, so
-**--compile** invokes compilation once. Each build uses its own design database
-(**simv.vdb** or **simv32.vdb**); the regression permits **--design_vdb** overrides
-only when one build is selected. Pipeline/build separation and reviewed
+**--compile** invokes compilation once. Each partition merges with its build's
+design database (**simv.vdb** or **simv32.vdb**); the regression permits
+**--design_vdb** overrides only when one partition is selected. Pipeline/build separation and reviewed
 applicability exclusions remain necessary for sign-off.
 
 ### 3.2 Feature-to-evidence plan
@@ -347,7 +361,7 @@ sign-off evidence.
 | Area | Goal / required disposition |
 |---|---|
 | Architectural comparison | Zero unexplained mismatches for all required tests and reference-supported scenarios; verify nonempty traces and the agreed comparison interval |
-| Functional coverage | 100% of applicable planned legal bins and required crosses per hardware build and pipeline configuration, per instance after reviewed exclusions; both runtime-mode instruction goals must close within the combined CHERIoT report |
+| Functional coverage | 100% of applicable planned legal bins and required crosses per coverage mode (rv32, p0, p1; p2 for mode-switch goals) and pipeline configuration, per instance after reviewed exclusions |
 | Code coverage | Target 100% of reachable line, branch and FSM goals; review condition/toggle coverage and justify every residual hole or exclusion, not just a global average |
 | Assertions and illegal bins | Zero unexplained failures; demonstrate activation/non-vacuity for required checks; illegal bins are not hit targets |
 | Formal | All release-required obligations proved within reviewed assumptions; bounded, inconclusive, waived and unsupported obligations reported separately |
@@ -575,13 +589,12 @@ in CHERIoT mode. Response metadata is associated with accepted requests.
 This is observed transaction timing, not simply coverage of requested
 testbench delay settings.
 
-**cp_operating_mode** in **FC_MA_TOP** identifies operating modes independently
-of **kudu_cfg**, with goals filtered by static hardware: only **rv32_only** for
-CHERIoTEn=0, and **rv32_compatible** plus **cheriot** for CHERIoTEn=1.
-It is a run-classification check, not automatic partitioning of an accumulated
-database. TOP/LSU **cp_pmode** and ID **cp_cheri_pmode** require both runtime
-values on CHERIoT hardware, but do not sample and carry zero instance weight
-on RV32-only hardware, where the mode pin is ignored.
+**cp_mode** in **FC_MA_TOP** covers the two run-time mode transitions
+(**to_cheri**, **to_rv32**). It is scored only in FCOV_SWITCH (p2) and closed by
+**sim/tests_2/rtl_cov_pmode_switch**. The former mode-identification points
+(**cp_operating_mode**, **cp_pmode**, **cp_cheri_pmode**, **cp_cheri_active**,
+**cp_sysctl_pmode**, **cp_dbg_wr_pmode**) and all pmode crosses were removed:
+the database identifies the mode.
 
 The detailed commit, LSU, dcache and map-address goals added/refined through
 2026-10-01 are specified in section 4.3 below. These are the final definitions,

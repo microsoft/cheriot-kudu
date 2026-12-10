@@ -469,9 +469,10 @@ output lines and the pre-fix symptom.
   capabilities exactly; mepcc is checked after a pmode0 ecall/mret. Also
   checks x16-x31 and the mscratch/mtvec/mepc CSRs in pmode0, and 16
   back-to-back toggles in which the same encoding is auipc in pmode0 and
-  auipcc in pmode1. Closes **cp_pmode_switch** (to_on, to_off). Built with
-  the casm flavour. Two runs on simv: default and with instruction and data
-  wait states.
+  auipcc in pmode1. Closes **cp_mode** (to_cheri, to_rv32), which is scored
+  only in the FCOV_SWITCH (+PMODE=2, p2) database. Built with the casm
+  flavour. Two runs on simv with +PMODE=2: default and with instruction and
+  data wait states.
 
 ### 4.7 Tracer and RVFI
 

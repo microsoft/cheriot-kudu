@@ -222,7 +222,7 @@ module kudu_fcov_lsu
   // ==========================================================================
   // FC_MA_LSU - load/store pipeline
   // ==========================================================================
-  covergroup cg_ma_lsu @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_lsu(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_LSU.lspl";
 
@@ -250,7 +250,7 @@ module kudu_fcov_lsu
     cp_is_load: coverpoint lsu_req_info.is_load iff (lsu_req);
     cp_is_cap:  coverpoint lsu_req_info.is_cap
         iff (cheri_active && req_cheri_mode && lsu_req) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_is_cap with (fmode == FCOV_RV32);
     }
     cp_is_csr:  coverpoint lsu_req_info.is_csr  iff (us_valid_i);
     cp_data_type: coverpoint lsu_req_info.data_type iff (lsu_req & ~lsu_req_info.is_csr) {
@@ -291,7 +291,7 @@ module kudu_fcov_lsu
     cp_cap_addr_align: coverpoint lsu_req_info.addr[2:0]
         iff (cheri_active && req_cheri_mode && lsu_req && !lsu_req_info.is_csr &&
              lsu_req_info.is_cap && ls_fsm_cs == IDLE) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cap_addr_align with (fmode == FCOV_RV32);
       bins aligned = {3'd0};
       bins misaligned[] = {[3'd1:3'd7]};
     }
@@ -300,11 +300,11 @@ module kudu_fcov_lsu
     // be covered on the request-info side, not on the response.
     cp_cheri_req_err: coverpoint lsu_req_info.lschk_err.any_fault
         iff (cheri_active && req_cheri_mode && lsu_req) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_req_err with (fmode == FCOV_RV32);
     }
     cp_cheri_req_cause: coverpoint req_err_cause[4:0]
         iff (cheri_active && req_cheri_mode && lsu_req && lsu_req_info.lschk_err.any_fault) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_req_cause with (fmode == FCOV_RV32);
       bins c_align = {5'h00};
       bins c_bound = {5'h01};
       bins c_tag   = {5'h02};
@@ -318,7 +318,7 @@ module kudu_fcov_lsu
     // not RV32 split alignment.
     cp_align_err_only: coverpoint req_err_cause[5]
         iff (cheri_active && req_cheri_mode && lsu_req) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_align_err_only with (fmode == FCOV_RV32);
     }
 
     cp_lr: coverpoint lr_insn iff (us_valid_i) { bins hit = {1'b1}; }
@@ -333,10 +333,6 @@ module kudu_fcov_lsu
       illegal_bins hit  = {1'b1};
     }
     cp_debug_mode: coverpoint debug_mode_i;
-    // Both runtime modes are goals only on CHERI-capable hardware.
-    cp_pmode: coverpoint cheri_pmode_i iff (ls_pipeline.CHERIoTEn) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
-    }
 
     // Observe the RTL's two request buffers, not the live upstream decode.
     // lsu_if.sv transfers either the early input or a valid delayed request.
@@ -392,11 +388,11 @@ module kudu_fcov_lsu
     // Cross weights and sampling guards do not inherit coverpoint options.
     x_ls_type_1 : cross cp_is_load, cp_is_cap, cp_cache_ok
         iff (cheri_active && req_cheri_mode && lsu_req) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_ls_type_1 with (fmode == FCOV_RV32);
     }
     x_ls_type_2 : cross cp_is_cap, cp_cache_ok, cp_cheri_req_cause
         iff (cheri_active && req_cheri_mode && lsu_req && lsu_req_info.lschk_err.any_fault) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_ls_type_2 with (fmode == FCOV_RV32);
       // check_ls_err sets .sc only for capability stores (AssertReqScFaultIsCap).
       illegal_bins sc_scalar = binsof(cp_is_cap) intersect {1'b0} &&
                                binsof(cp_cheri_req_cause.c_sc);
@@ -410,7 +406,7 @@ module kudu_fcov_lsu
     x_ls_cap_1 : cross cp_is_load, cp_cap_addr_align
         iff (cheri_active && req_cheri_mode && lsu_req && !lsu_req_info.is_csr &&
              lsu_req_info.is_cap && ls_fsm_cs == IDLE) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_ls_cap_1 with (fmode == FCOV_RV32);
     }
     x_ls_rv32_1 : cross cp_is_load, cp_data_type, cp_addr_align;
 
@@ -504,7 +500,7 @@ module kudu_fcov_lsu
     // CSR -> illegal instruction; counter write -> CHERI fault; read-only
     // counter read -> no fault.
     cp_csr_noasr_cls: coverpoint csr_asr_cls iff (csr_noasr_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_csr_noasr_cls with (fmode == FCOV_RV32);
       bins illegal   = {CA_ILLEGAL};
       bins cnt_wr    = {CA_CNT_WR};
       bins always_ok = {CA_ALWAYS_OK};
@@ -512,14 +508,14 @@ module kudu_fcov_lsu
       bins other     = {CA_OTHER};
     }
     cp_csr_noasr_out: coverpoint csr_out_cls iff (csr_noasr_sample) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins ok  = {CO_OK};
       bins ill = {CO_ILL};
       bins asr = {CO_ASR};
       illegal_bins other = {CO_OTHER};
     }
     x_csr_asr: cross cp_csr_noasr_cls, cp_csr_noasr_out iff (csr_noasr_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_csr_asr with (fmode == FCOV_RV32);
       illegal_bins illegal_not_ill = binsof(cp_csr_noasr_cls.illegal) &&
                                      !binsof(cp_csr_noasr_out.ill);
       illegal_bins cnt_wr_ok       = binsof(cp_csr_noasr_cls.cnt_wr) &&
@@ -537,7 +533,7 @@ module kudu_fcov_lsu
 
     // KUDU-037: a successful SC.W must update MSHWM like a store.
     cp_mshwm_upd_src: coverpoint resp_amo_flag iff (mshwm_upd) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_mshwm_upd_src with (fmode == FCOV_RV32);
       bins store = {4'b0000};
       bins sc    = {4'b0010};
       bins amo_w = {4'b1000};
@@ -546,14 +542,14 @@ module kudu_fcov_lsu
     cp_csr_cheri_asr_err: coverpoint ls_pipeline.load_store_unit_i.csr_cheri_asr_err
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid &&
              ls_pipeline.load_store_unit_i.csr_go_q) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_csr_cheri_asr_err with (fmode == FCOV_RV32);
       bins clear = {1'b0};
       bins error = {1'b1};
     }
     cp_cheri_ls_err: coverpoint resp_lschk_err.any_fault
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid &&
              !ls_pipeline.load_store_unit_i.lsu_req_info_q.is_csr) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cheri_ls_err with (fmode == FCOV_RV32);
       bins clear = {1'b0};
       bins error = {1'b1};
     }
@@ -561,7 +557,7 @@ module kudu_fcov_lsu
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid &&
              !ls_pipeline.load_store_unit_i.lsu_req_info_q.is_csr &&
              resp_lschk_err.any_fault) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_ls_align_err_only with (fmode == FCOV_RV32);
       bins other_cheri_fault = {1'b0};
       bins alignment_only = {1'b1};
     }
@@ -569,7 +565,7 @@ module kudu_fcov_lsu
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid &&
              resp_lschk_err.any_fault &&
              !ls_pipeline.load_store_unit_i.lsu_req_info_q.lschk_err.any_fault) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_early_cheri_cause with (fmode == FCOV_RV32);
       bins c_align = {5'h00};
       bins c_bound = {5'h01};
       bins c_tag   = {5'h02};
@@ -587,6 +583,7 @@ module kudu_fcov_lsu
     cp_atomic_align_fault_rv32: coverpoint
         ls_pipeline.load_store_unit_i.lsu_req_info_q.amo_flag
         iff (resp_atomic_align_err && !(cheri_active && resp_cheri_mode)) {
+      ignore_bins rv32_only = cp_atomic_align_fault_rv32 with (fmode == FCOV_CHERI);
       bins lr    = {4'b0001};
       bins sc    = {4'b0010};
       bins amo_r = {4'b0100};
@@ -594,7 +591,7 @@ module kudu_fcov_lsu
     cp_atomic_align_fault_cheri: coverpoint
         ls_pipeline.load_store_unit_i.lsu_req_info_q.amo_flag
         iff (resp_atomic_align_err && cheri_active && resp_cheri_mode) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_atomic_align_fault_cheri with (fmode == FCOV_RV32);
       bins lr    = {4'b0001};
       bins sc    = {4'b0010};
       bins amo_r = {4'b0100};
@@ -604,7 +601,7 @@ module kudu_fcov_lsu
     cp_resp_clrperm: coverpoint ls_pipeline.load_store_unit_i.lsu_req_info_q.clrperm
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid &&
              ls_pipeline.load_store_unit_i.lsu_resp_info.is_cap) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_clrperm with (fmode == FCOV_RV32);
       bins none = {4'h0};
       // clrperm = {~MC,0,~LM,~LG}; expand_perms grants LG/LM only with MC, so
       // clearing MC always clears LG and LM too (AssertRespClrpermMcImpliesLgLm).
@@ -615,11 +612,11 @@ module kudu_fcov_lsu
         iff (lsu_resp_valid);
     cp_resp_is_cap: coverpoint ls_pipeline.load_store_unit_i.lsu_resp_info.is_cap
         iff (cheri_active && resp_cheri_mode && lsu_resp_valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_is_cap with (fmode == FCOV_RV32);
     }
 
     cp_resp_cap_valid: coverpoint resp_mem_cap.valid iff (resp_cap_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_valid with (fmode == FCOV_RV32);
       bins untagged = {1'b0};
       bins tagged_cap = {1'b1};
     }
@@ -627,17 +624,17 @@ module kudu_fcov_lsu
     // set it, and its result is untagged (AssertRespTaggedCapEncoding).
     cp_resp_cap_rsvd: coverpoint resp_mem_cap.rsvd
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_rsvd with (fmode == FCOV_RV32);
       bins zero = {1'b0};
       illegal_bins set = {1'b1};
     }
     cp_resp_cap_cperms: coverpoint resp_mem_cap.cperms
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_cperms with (fmode == FCOV_RV32);
     }
     cp_resp_cap_perm_category: coverpoint fcov_cperm_category(resp_mem_cap.cperms)
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins memory_capability = {PC_MEMORY};
       bins load_capability = {PC_LOAD};
       bins store_capability = {PC_STORE};
@@ -649,7 +646,7 @@ module kudu_fcov_lsu
         fcov_maskable_permissions(resp_mem_cap.cperms),
         fcov_maskable_permissions(resp_reg_cap.cperms)}
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_perm_bits with (fmode == FCOV_RV32);
       wildcard bins global_00 = {12'b0?????0?????};
       wildcard bins global_10 = {12'b1?????0?????};
       wildcard bins global_11 = {12'b1?????1?????};
@@ -671,11 +668,11 @@ module kudu_fcov_lsu
     }
     cp_resp_cap_otype: coverpoint resp_mem_cap.otype
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_otype with (fmode == FCOV_RV32);
     }
     cp_resp_cap_cexp: coverpoint resp_mem_cap.cexp
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_cexp with (fmode == FCOV_RV32);
       bins zero = {5'd0};
       bins max_ = {5'd31};
       bins twenty_four = {5'd24};
@@ -688,21 +685,21 @@ module kudu_fcov_lsu
         (resp_mem_cap.top8 > resp_mem_cap.base9[7:0]),
         (resp_mem_cap.top8 < resp_mem_cap.base9[7:0])}
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_top_vs_base with (fmode == FCOV_RV32);
       bins equal = {2'b00};
       bins greater = {2'b10};
       bins less = {2'b01};
     }
     cp_resp_cap_addr: coverpoint resp_mem_cap.addr
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_addr with (fmode == FCOV_RV32);
     }
     cp_resp_cap_top_path: coverpoint {
         (resp_mem_cap.cexp == 5'd0),
         resp_mem_cap.base9[8],
         (resp_mem_cap.top8 < resp_mem_cap.base9[7:0])}
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_top_path with (fmode == FCOV_RV32);
       bins path[] = {[3'b000:3'b111]};
     }
     cp_resp_cap_perm_effect: coverpoint {
@@ -711,7 +708,7 @@ module kudu_fcov_lsu
         ls_pipeline.load_store_unit_i.lsu_req_info_q.clrperm[1],
         (resp_reg_cap.cperms != resp_mem_cap.cperms)}
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_perm_effect with (fmode == FCOV_RV32);
       bins unsealed_none = {4'b0000};
       bins unsealed_cglg_changed = {4'b0101};
       bins unsealed_csdlm_changed = {4'b0011};
@@ -729,7 +726,7 @@ module kudu_fcov_lsu
         ls_pipeline.load_store_unit_i.lsu_req_info_q.clrperm[3],
         resp_reg_cap.valid}
         iff (resp_cap_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_resp_cap_tag_outcome with (fmode == FCOV_RV32);
       bins raw_untagged = {3'b000, 3'b010};
       bins raw_tag_kept = {3'b101};
       bins raw_tag_cleared_by_load = {3'b110};
@@ -748,6 +745,7 @@ module kudu_fcov_lsu
         iff (lspl_valid_o && lspl_output_o.err &&
              (lspl_output_o.mcause != EXC_CAUSE_CHERI_FAULT ||
               (cheri_active && wb_cheri_mode))) {
+      ignore_bins cheri_only = cp_out_mcause with (fmode == FCOV_RV32 && item == EXC_CAUSE_CHERI_FAULT);
       bins load_align  = {EXC_CAUSE_LOAD_ADDR_MISALIGN};
       bins load_fault  = {EXC_CAUSE_LOAD_ACCESS_FAULT};
       bins store_align = {EXC_CAUSE_STORE_ADDR_MISALIGN};
@@ -759,11 +757,11 @@ module kudu_fcov_lsu
     // Both error-cross axes describe the same WB FIFO head, not a newer response.
     cp_out_is_cap: coverpoint lspl_output_o.is_cap
         iff (cheri_active && wb_cheri_mode && lspl_valid_o && lspl_output_o.err) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
     }
     x_access_err : cross cp_out_is_cap, cp_out_mcause
         iff (cheri_active && wb_cheri_mode && lspl_valid_o && lspl_output_o.err) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_access_err with (fmode == FCOV_RV32);
       // ILLEGAL_INSN comes only from CSR requests, which never set is_cap
       // (AssertIllegalInsnRespNotCap).
       illegal_bins cap_illegal = binsof(cp_out_is_cap) intersect {1'b1} &&
@@ -771,22 +769,22 @@ module kudu_fcov_lsu
     }
     x_resp_clrperm_1: cross cp_resp_cap_valid, cp_resp_clrperm
         iff (resp_cap_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_resp_clrperm_1 with (fmode == FCOV_RV32);
     }
     x_resp_clrperm_2: cross cp_resp_cap_perm_category, cp_resp_clrperm
         iff (resp_cap_sample && resp_mem_cap.valid) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_resp_clrperm_2 with (fmode == FCOV_RV32);
     }
 
     // KUDU-024: CLC permission stripping must also apply in debug mode.
     cp_resp_clrperm_any: coverpoint (|ls_pipeline.load_store_unit_i.lsu_req_info_q.clrperm)
         iff (clrperm_sample) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins none = {1'b0};
       bins some = {1'b1};
     }
     x_clrperm_dm: cross cp_resp_clrperm_any, cp_debug_mode iff (clrperm_sample) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_clrperm_dm with (fmode == FCOV_RV32);
     }
 
     // KUDU-008: LR/SC/AMO bus errors. LR reports a load fault, the others a
@@ -798,7 +796,7 @@ module kudu_fcov_lsu
       bins amo_w = {4'b1000};
     }
     cp_amo_bus_err_cause: coverpoint resp_mcause iff (amo_bus_err) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins load_fault  = {EXC_CAUSE_LOAD_ACCESS_FAULT};
       bins store_fault = {EXC_CAUSE_STORE_ACCESS_FAULT};
     }
@@ -811,7 +809,7 @@ module kudu_fcov_lsu
     }
     // KUDU-032/061: the AMO read phase must check SD as well as LD.
     cp_amo_cheri_cause: coverpoint resp_err_cause[4:0] iff (amo_cheri_err) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_amo_cheri_cause with (fmode == FCOV_RV32);
       bins c_bound = {5'h01};
       bins c_tag   = {5'h02};
       bins c_seal  = {5'h03};
@@ -826,14 +824,14 @@ module kudu_fcov_lsu
     // tsafe_en is cpu_ctrl[6] gated by CHERIoTEn and pmode (rtl/kudu_top.sv),
     // so software can switch temporal safety off while CHERI is active.
     cp_tsafe_en: coverpoint tsafe_en_i iff (cheri_active) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_tsafe_en with (fmode == FCOV_RV32);
       bins on  = {1'b1};
       bins off = {1'b0};
     }
     // trvk_en / outstanding scalar coverage lives in the bound trvk module.
   endgroup
 
-  cg_ma_lsu u_cg_ma_lsu = new();
+  cg_ma_lsu u_cg_ma_lsu = new(fcov_mode(ls_pipeline.CHERIoTEn));
 
   AssertCheriReqCauseReachable: assert property (
     @(posedge clk_i) disable iff (!rst_ni)
@@ -1031,7 +1029,7 @@ module kudu_fcov_dcache
   // ==========================================================================
   // 12.4 Forwarding cache
   // ==========================================================================
-  covergroup cg_ma_dcache @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_dcache(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_LSU.dcache";
 
@@ -1058,12 +1056,18 @@ module kudu_fcov_dcache
       bins hit[] = {4'b0001, 4'b0010, 4'b0100, 4'b1000};
       bins two_hits = {[4'b0000:4'b1111]} with ($countones(item) == 2);
       illegal_bins multi = {[4'b0000:4'b1111]} with ($countones(item) >= 3);
+      // Two lines match only a capability access (both halves of a 64-bit
+      // granule, rtl/dcache.sv wr_tag_match).
+      ignore_bins cheri_only = cp_wr_match with (fmode == FCOV_RV32 && $countones(item) == 2);
     }
 
     cp_rd_hit:       coverpoint cache_rd_hit iff (lsu_req_i);
     cp_rd_match_ok:  coverpoint cache_rd_match_ok iff (lsu_req_i);
     cp_rd_hit_q:     coverpoint rd_hit_q;
-    cp_fwd_addr1: coverpoint fwd_info_o.addr1 iff (fwd_info_o.valid[1]);
+    // RV32E in CHERI mode: a load never targets x16..x31.
+    cp_fwd_addr1: coverpoint fwd_info_o.addr1 iff (fwd_info_o.valid[1]) {
+      ignore_bins rv32_only = cp_fwd_addr1 with (fmode == FCOV_CHERI && item[4]);
+    }
     // Dcache forwards a zero-extended integer, even when OpW includes capability fields.
     cp_fwd_data1: coverpoint fwd_info_o.data1[31:0] iff (fwd_info_o.valid[1]);
     // A tag match that is nevertheless not usable (partially written line,
@@ -1089,6 +1093,8 @@ module kudu_fcov_dcache
     cp_update_invalid: coverpoint $countones(update_invalid) {
       bins n[] = {0, 1, 2, 4};
       illegal_bins three = {3};
+      // n_2 needs two matching lines, as cp_wr_match two_hits.
+      ignore_bins cheri_only = cp_update_invalid with (fmode == FCOV_RV32 && item == 2);
     }
 
     cp_resp_full:    coverpoint resp_full_word    { bins hit = {1'b1}; }
@@ -1096,6 +1102,7 @@ module kudu_fcov_dcache
     cp_resp_inval:   coverpoint resp_invalidate   { bins hit = {1'b1}; }
     cp_resp_inval_two_matches: coverpoint resp_invalidate
         iff ($countones(wr_tag_match) == 2) {
+      ignore_bins cheri_only = cp_resp_inval_two_matches with (fmode == FCOV_RV32);
       bins hit = {1'b1};
     }
     // Both words of a straddling access are cached; read/write x misaligned type.
@@ -1122,7 +1129,7 @@ module kudu_fcov_dcache
     }
 
     cp_inflight_cls: coverpoint inflight_cls iff (ld_fwd_sample) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins word_st = {IF_WORD_ST};
       bins part_st = {IF_PART_ST};
       bins load    = {IF_LOAD};
@@ -1131,13 +1138,13 @@ module kudu_fcov_dcache
       bins sc      = {IF_SC};
     }
     cp_inflight_rel: coverpoint inflight_rel iff (ld_fwd_sample) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins same  = {REL_SAME};
       bins next  = {REL_NEXT};
       bins other = {REL_OTHER};
     }
     cp_inflight_hit: coverpoint cache_rd_hit iff (ld_fwd_sample) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins miss = {1'b0};
       bins hit  = {1'b1};
     }
@@ -1161,11 +1168,12 @@ module kudu_fcov_dcache
     x_inflight_cap: cross cp_inflight_rel, cp_inflight_hit
         iff (ld_fwd_sample && inflight_cls == IF_CAP) {
       option.weight = CapEn;
+      ignore_bins cheri_only = x_inflight_cap with (fmode == FCOV_RV32);
       illegal_bins cap_fwd = binsof(cp_inflight_hit.hit);
     }
   endgroup
 
-  cg_ma_dcache u_cg_lsu_cache = new();
+  cg_ma_dcache u_cg_lsu_cache = new(fcov_mode());
 
   AssertNoFwdBehindRiskyReq: assert property (
     @(posedge clk_i) disable iff (!rst_ni)
@@ -1254,7 +1262,7 @@ module kudu_fcov_trvk
   // ==========================================================================
   // 12.5 Capability revocation
   // ==========================================================================
-  covergroup cg_ma_trvk @(posedge clk_i iff (rst_ni && cheri_active));
+  covergroup cg_ma_trvk(fcov_mode_e fmode) @(posedge clk_i iff (rst_ni && cheri_active));
     option.per_instance = 1;
     option.name         = "FC_MA_LSU.trvk";
 
@@ -1300,7 +1308,7 @@ module kudu_fcov_trvk
     x_selected_bit: cross cp_selected_bitpos, cp_selected_bit_value
         iff (trvk_cheri_mode_q[2] && cheri_trvk_stage.cap_good_q[2] &&
              cheri_trvk_stage.range_ok_q[2]) {
-      option.weight = ls_pipeline.CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_selected_bit with (fmode == FCOV_RV32);
     }
     cp_range_boundary: coverpoint (
         cheri_trvk_stage.base32 < cheri_trvk_stage.HeapBase ? 3'd3 :
@@ -1323,7 +1331,11 @@ module kudu_fcov_trvk
     }
   endgroup
 
-  cg_ma_trvk u_cg_lsu_trvk = new();
+  // CHERIoT-only group: not constructed (absent from the database) in RV32 mode.
+
+  cg_ma_trvk u_cg_lsu_trvk;
+
+  initial if (fcov_mode() != FCOV_RV32) u_cg_lsu_trvk = new(fcov_mode());
 
 `endif  // KUDU_FCOV_OFF
 

@@ -192,7 +192,7 @@ module kudu_fcov_if
   // ==========================================================================
   // FC_MA_IF - instruction fetch stage
   // ==========================================================================
-  covergroup cg_ma_if @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_if(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_IF";
 
@@ -662,7 +662,7 @@ module kudu_fcov_if
 
   endgroup
 
-  cg_ma_if u_cg_ma_if = new();
+  cg_ma_if u_cg_ma_if = new(fcov_mode());
 
   // ==========================================================================
   // Structural assertions backing the illegal_bins above.

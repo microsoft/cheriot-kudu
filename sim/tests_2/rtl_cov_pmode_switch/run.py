@@ -15,7 +15,8 @@ Switches cheri_pmode at run time through the testbench register at
   - x16..x31 work in pmode0; mscratch/mtvec/mepc CSRs in pmode0
   - 16 back-to-back toggles: the same auipc encoding is auipc (imm << 12,
     untagged) in pmode0 and auipcc (imm << 11, tagged) in pmode1
-Closes cp_pmode_switch (to_on, to_off) in kudu_fcov_top.
+Closes cp_mode (to_cheri, to_rv32) in kudu_fcov_top, which is scored only in
+the +PMODE=2 (FCOV_SWITCH) coverage database.
 
 Built with the casm flavour (CHERIoT llvm-mc, own link_test.ld). Runs:
 default, and with instruction and data wait states.

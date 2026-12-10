@@ -139,13 +139,24 @@ module kudu_fcov_csr
     else if (mshwm_wr_age_q != 2'd3)  mshwm_wr_age_q <= mshwm_wr_age_q + 2'd1;
   end
 
-  covergroup cg_isa_csr @(posedge clk_i iff rst_ni);
+  // tsafe_en at the previous cg_isa_csr sample. The covergroup samples before
+  // this nonblocking update, as for the former (1 => 0) transition bins.
+  logic tsafe_prev;
+  logic tsafe_prev_vld = 1'b0;
+  always @(posedge clk_i)
+    if (rst_ni) begin
+      tsafe_prev     <= cpuctrl_q.tsafe_en;
+      tsafe_prev_vld <= 1'b1;
+    end
+
+  covergroup cg_isa_csr(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_ISA_CSR";
 
     // Every architectural trap cause the design can raise.  This is the
     // 100%-required coverpoint of FC_ISA_CSR.
     cp_cause: coverpoint mcause_d iff (mcause_en) {
+      ignore_bins cheri_only = cp_cause with (fmode == FCOV_RV32 && item == EXC_CAUSE_CHERI_FAULT);
       bins insn_addr_misa   = {EXC_CAUSE_INSN_ADDR_MISA};
       bins instr_access     = {EXC_CAUSE_INSTR_ACCESS_FAULT};
       bins illegal_insn     = {EXC_CAUSE_ILLEGAL_INSN};
@@ -256,7 +267,7 @@ module kudu_fcov_csr
     // (cs_registers.sv:703, KUDU-029), so the bin is unreachable
     // (AssertDcsrFixedFields).
     cp_step_with_ie: coverpoint (dcsr_step & dcsr_stepie) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins         none = {1'b0};
       illegal_bins hit  = {1'b1};
     }
@@ -264,6 +275,10 @@ module kudu_fcov_csr
     // READ is CSRRS/CSRRC with rs1 = x0; WRITE/SET/CLEAR are CSRRW[I],
     // CSRRS[I] and CSRRC[I] with a non-zero source.
     cp_csr_addr: coverpoint csr_addr_i iff (csr_exec_ok && !csr_cheri_i) {
+      // cs_registers.sv: MSHWM/MSHWMB/CDBG_CTRL exist only in CHERI mode; MTVEC, MEPC,
+      // DPC and DSCRATCH0/1 are illegal there (MTCC/DEPCC/... replace them).
+      ignore_bins cheri_only = cp_csr_addr with (fmode == FCOV_RV32 && csr_num_e'(item) inside {CSR_MSHWM, CSR_MSHWMB, CSR_CDBG_CTRL});
+      ignore_bins rv32_only = cp_csr_addr with (fmode == FCOV_CHERI && csr_num_e'(item) inside {CSR_MTVEC, CSR_MEPC, CSR_DPC, CSR_DSCRATCH0, CSR_DSCRATCH1});
       bins csr[] = {
         CSR_MVENDORID, CSR_MARCHID, CSR_MIMPID, CSR_MHARTID,
         CSR_MSTATUS, CSR_MISA, CSR_MIE, CSR_MTVEC, CSR_MCOUNTEREN,
@@ -305,7 +320,7 @@ module kudu_fcov_csr
     }
     cp_illegal_scr: coverpoint csr_is_wr
       iff (csr_exec && csr_cheri_i && illegal_csr_cheri) {
-      option.weight = CHERIoTEn;
+      ignore_bins cheri_only = cp_illegal_scr with (fmode == FCOV_RV32);
       bins read  = {1'b0};
       bins write = {1'b1};
     }
@@ -324,7 +339,7 @@ module kudu_fcov_csr
     // CHERI special capability registers (CSpecialRW).  The LSU issues READ
     // for rs1 = c0 and WRITE otherwise; there is no set/clear form.
     cp_scr_addr: coverpoint csr_addr_i[4:0] iff (csr_exec_ok && csr_cheri_i) {
-      option.weight = CHERIoTEn;
+      ignore_bins cheri_only = cp_scr_addr with (fmode == FCOV_RV32);
       bins mtcc       = {CHERI_SCR_MTCC};
       bins mtdc       = {CHERI_SCR_MTDC};
       bins mscratchc  = {CHERI_SCR_MSCRATCHC};
@@ -334,12 +349,12 @@ module kudu_fcov_csr
       bins dscratchc1 = {CHERI_SCR_DSCRATCHC1};
     }
     cp_scr_op: coverpoint csr_op_i iff (csr_exec_ok && csr_cheri_i) {
-      option.weight = CHERIoTEn;
+      ignore_bins cheri_only = cp_scr_op with (fmode == FCOV_RV32);
       bins read  = {CSR_OP_READ};
       bins write = {CSR_OP_WRITE};
     }
     x_scr_addr_op: cross cp_scr_addr, cp_scr_op {
-      option.weight = CHERIoTEn;
+      ignore_bins cheri_only = x_scr_addr_op with (fmode == FCOV_RV32);
     }
     cp_op:   coverpoint csr_op_i iff (csr_access_i);
     cp_op_en: coverpoint csr_op_en_i iff (csr_access_i);
@@ -357,25 +372,15 @@ module kudu_fcov_csr
       bins hit = {1'b1};
     }
 
-    // KUDU-025: dpc/dscratch writes in debug mode, in both pmodes.
+    // KUDU-025: dpc/dscratch writes in debug mode. They are illegal CSRs in
+    // CHERI mode (cs_registers.sv:512-522; DEPCC/DSCRATCHC* replace them), so
+    // the point is RV32-mode only; AssertNoDbgCsrWrInPmode checks CHERI mode.
     cp_dbg_csr_wr: coverpoint csr_addr_i
         iff (csr_exec_ok && !csr_cheri_i && csr_is_wr && debug_mode_i) {
+      ignore_bins rv32_only = cp_dbg_csr_wr with (fmode == FCOV_CHERI);
       bins dpc       = {CSR_DPC};
       bins dscratch0 = {CSR_DSCRATCH0};
       bins dscratch1 = {CSR_DSCRATCH1};
-    }
-    cp_dbg_wr_pmode: coverpoint cheri_cov_en
-        iff (csr_exec_ok && !csr_cheri_i && csr_is_wr && debug_mode_i) {
-      option.weight = CHERIoTEn;
-      bins rv32  = {1'b0};
-      bins pmode = {1'b1};
-    }
-    // dpc/dscratch0/1 are illegal CSRs in CHERI mode (cs_registers.sv:512-522;
-    // DEPCC/DSCRATCHC* replace them); AssertNoDbgCsrWrInPmode.
-    x_dbg_csr_pmode: cross cp_dbg_csr_wr, cp_dbg_wr_pmode
-        iff (csr_exec_ok && !csr_cheri_i && csr_is_wr && debug_mode_i) {
-      option.weight = CHERIoTEn;
-      illegal_bins pmode = binsof(cp_dbg_wr_pmode.pmode);
     }
 
     // KUDU-022/027: which kind of trap entry (M-mode trap, debug entry,
@@ -392,7 +397,7 @@ module kudu_fcov_csr
 
     // KUDU-016: CSR write to MSHWM/MSHWMB followed closely by a store.
     cp_mshwm_wr_to_store: coverpoint mshwm_wr_age iff (csr_lsu_wr_req_i && cheri_cov_en) {
-      option.weight = CHERIoTEn;
+      ignore_bins cheri_only = cp_mshwm_wr_to_store with (fmode == FCOV_RV32);
       // A CSR write needs lsu_req_info_q.is_csr, the LSU store update needs
       // !is_csr (load_store_unit.sv:542,686-687); AssertNoMshwmCsrWrWithLsuWr.
       illegal_bins same_cycle = {2'd0};
@@ -409,10 +414,12 @@ module kudu_fcov_csr
     // cp_div_completion_path, FC_MA_LSU.dcache cp_enable_access and
     // cp_disable_valid_lines, and FC_MA_IF cp_pdt_en, cp_alt_en, cp_ra_pdt_en
     // and cp_const_fetch.
-    cp_cpuctrl_tsafe_en: coverpoint cpuctrl_q.tsafe_en {
-      option.weight = CHERIoTEn ? 1 : 0;
-      bins clear = (1 => 0);
-      bins set   = (0 => 1);
+    // {previous, current} value bins: VCS does not apply the runtime
+    // cheri_only ignore to transition bins.
+    cp_cpuctrl_tsafe_en: coverpoint {tsafe_prev, cpuctrl_q.tsafe_en} iff (tsafe_prev_vld) {
+      ignore_bins cheri_only = cp_cpuctrl_tsafe_en with (fmode == FCOV_RV32);
+      bins clear = {2'b10};
+      bins set   = {2'b01};
     }
     cp_cpuctrl_data_ind_timing: coverpoint cpuctrl_q.data_ind_timing {
       bins clear = (1 => 0);
@@ -445,18 +452,18 @@ module kudu_fcov_csr
     // Tripwires for open bugs (weight 0; expected empty until the fix).
     // KUDU-019: minstret never increments (instr_ret_i tied off in kudu_top).
     cp_minstret_inc: coverpoint instr_ret_i {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins inc = {1'b1};
     }
     // KUDU-042: mstatush (0x310) is not implemented.
     cp_mstatush: coverpoint illegal_csr_insn_o
         iff (csr_access_i && (12'(csr_addr_i) == 12'h310)) {
-      option.weight = 0;
+      option.weight = 0; type_option.weight = 0;
       bins implemented = {1'b0};
     }
   endgroup
 
-  cg_isa_csr u_cg_isa_csr = new();
+  cg_isa_csr u_cg_isa_csr = new(fcov_mode(CHERIoTEn));
 
   AssertNoMTrapCsrWriteInDebug: assert property (
     @(posedge clk_i) disable iff (!rst_ni) dm_trap |-> !dm_trap_m_write)
@@ -651,6 +658,7 @@ module kudu_sva_csr
   AssertOpEnImpliesAccess: assert property (@(posedge clk_i) disable iff (!rst_ni)
     csr_op_en_i |-> csr_access_i)
     else $error("SVA_CSR: csr_op_en_i without csr_access_i");
+
 
   // cs_registers.sv:768-772,1744-1749: dpc is written on debug_csr_save_i alone
   // but dcsr only together with csr_save_cause_i; debug entry must also not
@@ -849,7 +857,7 @@ module kudu_sva_csr
     else $error("SVA_CSR: MSHWM CSR write in the cycle of an LSU MSHWM update");
 
   // cs_registers.sv:512-522: in CHERI mode dpc/dscratch0/1 are illegal CSRs,
-  // so no legal debug-mode CSR write reaches them (x_dbg_csr_pmode.pmode).
+  // so no legal debug-mode CSR write reaches them in CHERI mode (cp_dbg_csr_wr).
   AssertNoDbgCsrWrInPmode: assert property (@(posedge clk_i) disable iff (!rst_ni)
     (csr_wr_legal && debug_mode_i && cheri_pmode) |->
       !(csr_is(csr_addr_i, CSR_DPC) || csr_is(csr_addr_i, CSR_DSCRATCH0) ||

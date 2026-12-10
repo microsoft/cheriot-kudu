@@ -25,6 +25,9 @@ architectural decision, or a broader reachability audit.
 The subsequent hierarchical submodule expansion is documented in section 8.
 The configuration-bin warning cleanup is documented in section 9.
 The subsequent full-model vector-width audit is documented in section 10.
+The per-mode coverage strategy (pmode removed as a coverage axis) is
+documented in section 22. RV32E register exclusions and type-score weights
+for weight-0 points are documented in section 23.
 
 ## 1. Instruction-context tracking and crosses
 
@@ -1106,3 +1109,137 @@ or FCOV assertion. **run_lsu_semantics.py**, **run_fcov_accuracy.py**,
 (**build_impl**, **smoke_impl**, **t2_impl**).
 
 Start a fresh coverage database for this schema change.
+
+## 22. Per-mode coverage: pmode removed from the crosses
+
+PMODE=0 and PMODE=1 runs on CHERIoT hardware, and simv32 runs, are now
+collected into **separate databases** instead of one CHERIoT database with
+pmode crosses.
+
+**Mode.** **kudu_fcov_pkg.sv** adds **fcov_mode_e** (**FCOV_RV32**,
+**FCOV_CHERI**, **FCOV_SWITCH**) and **fcov_mode(CHERIoTEn)**, which reads
+**+PMODE**: CHERIoTEn=0 or PMODE=0 gives FCOV_RV32, PMODE=1 (default)
+FCOV_CHERI, PMODE=2 FCOV_SWITCH. All 18 covergroups take the mode as a
+constructor argument; **cg_ir_decoder** and **cg_ma_trvk** are not constructed
+in FCOV_RV32.
+
+**Tags.** Run-time **ignore_bins** keyed on the mode remove inapplicable bins
+from a mode's score: 233 **cheri_only** ignores (FCOV_RV32), 10 **rv32_only**
+ignores (FCOV_CHERI: AUIPC, C.ADDI4SPN, C.ADDI16SP and **cp_instruction**,
+MTVEC/MEPC/DPC/DSCRATCH accesses, **cp_dbg_csr_wr**, **cp_atomic_align_fault_rv32**,
+one **x_cause_mtval** class, JALR in the ALU stages of **cp_ex_resident** and
+forwarding addresses x16-x31)
+and one **switch_only** ignore. Former zero-weight CHERI points became ignores,
+since **option.weight = 0** does not remove items from the type score. Only
+cross ignores of the form **x with (fmode == ... && cp == v)** are used;
+**binsof() with (fmode ...)** applies unconditionally in VCS. The tags were
+checked against the previous campaign's per-mode hit data: none excludes a bin
+that was hit in that mode. That check first flagged MEPC accesses and ALU-stage
+JALR as hit at PMODE=1; the hits came from 350 rv32-mode TestRIG DII records
+per config (run at **+PMODE=0**) that the matrix had counted as p1, so both
+tags were restored (**issuer.sv:339** sends JALR to the mult pipeline in CHERI
+mode; **cs_registers.sv:369** makes MEPC illegal there).
+
+**Removed.** **cp_pmode** (TOP, LSU, ID), **cp_cheri_pmode**,
+**cp_cheri_active**, **cp_operating_mode**, **cp_sysctl_pmode**,
+**cp_dbg_wr_pmode** and the 33 pmode crosses (**x_instruction_pmode**,
+**x_rv32*_type_pmode**, **x_dbg_csr_pmode**, ...). **cp_dbg_csr_wr** is now
+rv32_only. **cp_mode** (**to_cheri**, **to_rv32**) in **FC_MA_TOP** replaces
+**cp_pmode_switch** and is scored only in FCOV_SWITCH.
+
+**Flows.** **sim/scripts/coverage_builds.py** defines the partitions rv32,
+p0, p1 and p2. **run_cov_regression.py** writes
+**cov_kudu_regr_{rv32,p0,p1,p2}.vdb** and **run_dii_rvfi.py** writes
+**cov_kudu_{p1,p0,rv32}.vdb**, each merged with its build's design database.
+The ISA checkers (**check_isa_encoding_sets.py**, **isa_operand_reference.py**,
+**run_isa_operands.py**, **tb_fcov_isa_operands.sv**) check per-mode goal
+counts. **run_isa_modes.py** (fixture never checked in; it checked the
+removed pmode crosses) was deleted. **kudu_sva_issue** gained the missing
+**KUDU_FCOV_OFF** body guard, so **check_syntax.py --coverage-off** elaborates
+without errors again.
+
+**Validation.** VCS **-cov -nowave** builds **simv** and **simv32** with 0
+errors (437 expected FCVWCS warnings from whole-point mode ignores).
+**check_isa_encoding_sets.py --classifiers** and **run_isa_operands.py
+--check** pass (operand goals: hw0 103792, PMODE=0 103792, PMODE=1 180089,
+PMODE=2 245591). **test_coverage_builds.py**: 32/32 pass. Scratch area:
+**/home/scratch/fortress/kunyanliu/pmode_cov_1207/**.
+
+Start fresh databases: the earlier **_cheriot** and unsuffixed databases are
+incompatible.
+
+## 23. RV32E register exclusions and type-score weights
+
+The cfg1 PMODE=1 campaign (**/home/scratch/fortress/kunyanliu/kudu_cov_cfg1_20261207**)
+scored 96.49% (averaged group score). Of the 3.51-point loss, 1.5 points were bins that
+cannot be hit in CHERIoT mode and 0.2 were weight-0 points still counted
+by urg's type score. Analysis: **/home/scratch/fortress/kunyanliu/p1_gap_1208**.
+
+**RV32E registers.** CHERIoT mode is RV32E: **ir_decoder** flags x16--x31
+illegal (**illegal_reg_cheri**), so these registers are now **rv32_only**
+(ignored when **fmode == FCOV_CHERI**):
+
+| Covergroup | Items |
+|---|---|
+| **cg_ma_id** | **cp_rs1_0**, **cp_rs2_0**, **cp_rs1_1**, **cp_rs2_1**, **cp_rf_waddr0/1/2** (values 16--31); the twelve **x_cp_rs*_w*** crosses inherit it (256 bins each in CHERIoT mode) |
+| **cg_ma_cmt** | **cp_waddr0/1/2_rv32** (whole point; the **_cheri** points cover CHERIoT mode) |
+| **cg_ma_issue** | **cp_reg_wrsv_q** split: **r1**--**r15** stay; **r16**--**r31** move to the new 16-bit **cp_reg_wrsv_q_hi** (whole point), crossed in the new **x_cp_reg_wrsv_q_hi**; **cp_fwd_wrsv_r16**--**r31** (whole points) |
+| **cg_isa_instr** | **cp_rd** (values 16--31) |
+
+**mtval.** **cp_mtval.insn** is **rv32_only**: in CHERIoT mode illegal and
+mode-error traps write mtval 0 (**AssertTrapMtvalLegal**), so no trap
+writes the instruction encoding. This also removes the
+**x_cause_mtval (illegal, insn)** hole.
+
+**Type weights.** urg's default score is the type (covergroup) score, which
+ignores the per-instance **option.weight**. Every literal **option.weight = 0**
+item (45: csr 3, issue 4, lsu 8, isa 30 including the generated operand helper
+points) now also sets **type_option.weight = 0**.
+**generate_isa_operand_crosses.py** emits the same. Configuration-dependent
+weights (**CFG.X ? 1 : 0**) are unchanged and still count in the type score
+of builds where they are 0.
+
+**Effect.** Recomputed from the campaign's per-item data (not a urg run),
+the cfg1 PMODE=1 group average rises by 1.62 points (about 98.1%).
+cg_ma_id 82.4 to 99.7, cg_ma_issue 87.1 to 98.7, cg_ma_cmt 90.3 to 100,
+cg_isa_instr 98.8 to 100. PMODE=0 and simv32 bins are unchanged.
+
+**Validation.** **check_syntax.py --matrix**: diagnostic counts identical to
+the previous baseline. **generate_isa_operand_crosses.py**: block up to date.
+VCS **-cov -nowave**: simv and simv32 build. FCVWCS warnings rose from 219 to
+239, all from the 20 new whole-point ignores.
+
+Databases from earlier builds have different covergroup shapes; do not merge
+them with databases from this build.
+
+## 24. CHERI-only bins that were still scored in RV32 mode
+
+The cfg1 PMODE=0 and simv32 campaign scores (96.11% and 95.92%, averaged
+group score) still counted CHERI-only bins. VCS applies a runtime
+**ignore_bins cheri_only = cp_x with (fmode == FCOV_RV32)** to value bins
+only. It silently leaves **wildcard** and **transition** bins scored. 204 of
+the 210 whole-point tags were correct; these six were not:
+
+| Covergroup | Item | Old bins | Now |
+|---|---|---|---|
+| **cg_isa_instr** | **cp_cheriot_i_type**, **_s_type**, **_u_type** | 32-bit wildcard on **insn** | value bins on **{insn[14:12], insn[6:0]}** |
+| **cg_ma_issue** | **cp_reg_cheri_trsv_q** | 32-bit wildcard per bit | **{reg_cheri_trsv_q, 1'b0}**, **rK = ... with (item[K])** |
+| **cg_ma_top** | **cp_fatal_err** | **raised**, **sticky** transitions | **{fatal_prev, rst_ni, fatal}** value bins |
+| **cg_isa_csr** | **cp_cpuctrl_tsafe_en** | **(1 => 0)**, **(0 => 1)** | **{tsafe_prev, tsafe_en}** value bins |
+
+Bin names, counts and meaning are unchanged (the **x_cp_reg_cheri_trsv_q**
+cross keeps 60 bins). Three dcache bins were not tagged: only a capability
+access matches two lines (**rtl/dcache.sv** **wr_tag_match**), so
+**cp_resp_inval_two_matches**, **cp_wr_match** **two_hits** and
+**cp_update_invalid** **n_2** are now **cheri_only**.
+**run_fcov_accuracy.py** expects **n_2** only in the CHERIoT build and skips
+Excluded rows. The README VCS rules now also cover wildcard bins.
+
+A bin-level comparison of the campaign databases (bins hit in PMODE=1 but
+unhit in both PMODE=0 and simv32) found no other CHERI-only bin that is still
+scored. The rest of that list are weight-0 diagnostics (section 23) or
+reachable RV32 test gaps (**cp_b_near_miss0**, **cp_fwd_wrsv_r9**).
+
+**Effect.** Recomputed from the campaign's per-item data, the PMODE=0 and
+simv32 group averages each rise by about 0.8 points. PMODE=1 is unchanged.
+Analysis: **/home/scratch/fortress/kunyanliu/p0rv32_gap_1208**.

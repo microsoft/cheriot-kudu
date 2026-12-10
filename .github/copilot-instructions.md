@@ -34,7 +34,7 @@ without an explicit request.
 ## Never destroy the user's data
 
 **Never delete, overwrite, move or truncate anything outside sim/ area and its subdirectories, without explicitly ask for permission.  ** This is absolute; 
-**Never delete or overwrite the run_dii/cov_kudu.vdb database without explicitly ask for permission.
+**Never delete or overwrite the run_dii/cov_kudu*.vdb databases (cov_kudu.vdb and the per-mode cov_kudu_{p0,p1,rv32}.vdb) without explicitly ask for permission.
 
 Never open a verification or debug script with `rm -rf`.
 
@@ -212,8 +212,13 @@ directory, so they do not disturb `./simv`:
 
 ### Coverage regression (`./run_cov_regression.py`)
 
-Runs the union of the two suites above (97 tests) and accumulates the coverage of
-all of them into one persistent database, `cov_kudu_regr.vdb`:
+Runs the union of the two suites above and collects coverage into one database
+per operating mode (partition): `cov_kudu_regr_rv32.vdb` (`./simv32`),
+`cov_kudu_regr_p0.vdb` (`./simv +PMODE=0`), `cov_kudu_regr_p1.vdb`
+(`./simv +PMODE=1`) and, for `+PMODE=2` mode-switch tests, `cov_kudu_regr_p2.vdb`.
+Each mode ignores inapplicable bins at run time (CHERIoT-only bins in p0/rv32,
+RV32-only bins in p1), so partitions have different shapes and never merge; see
+`sim/fcov/README.md`, "Operating modes and per-mode coverage":
 
 ```
 submit -i ./run_cov_regression.py --compile --cov_report
@@ -221,17 +226,19 @@ submit -i ./run_cov_regression.py --compile --cov_report
 ./run_cov_regression.py --suite riscv --only 'zbb'   # subset
 ```
 
-It drives `./vcscomp -cov -nowave` once, producing the CHERIoT-capable `./simv`
-used by every test. `coremark.rv32o3` and all riscv-tests add `+PMODE=0`.
+It drives `./vcscomp -cov -nowave` once, building `./simv` and `./simv32`. With
+`--build all` (default) RV32 programs (`coremark.rv32o3`, riscv-tests) run on
+`./simv32` and on `./simv +PMODE=0`; CHERIoT and debug programs run on
+`./simv +PMODE=1`.
 The riscv-tests additionally pass `+RISCV_TEST_SUITE`, selecting the tohost
 monitor in `data_mem_model.sv` at runtime; other tests retain UART termination.
 The existing compile-time `RISCV_TEST_SUITE` define still selects tohost by
 default for other scripts.
 
-All tests record into one raw database under `cov_temp/`, then `urg` merges it
-into `--cov_dir`, using `simv.vdb` as the initial design base. Older databases
-from different elaborations may still have shape mismatches. Recompile once
-after this change so `./simv` includes the runtime tohost selection.
+Each partition records into its own raw database under `cov_temp/`, then `urg`
+merges it into `<cov_dir>_<partition>.vdb`, using its build's `simv.vdb` or
+`simv32.vdb` as the design base. Older `_cheriot`/unsuffixed databases are
+incompatible with the per-mode model.
 
 The riscv-tests are self-checking through the tohost protocol, so the script
 fails a test whose log lacks `RISCV Test passed`; for the mini-regression tests
@@ -258,7 +265,8 @@ there instead of hand-editing logs.
 
 Replays archived ELFs (from `bin.tar.gz`, selected by `bin/elfs_no_conflict.list`),
 archives per-test `.rvfi`/`.trace` into `results.tar.gz`, and merges coverage into
-a persistent `cov_kudu.vdb` with `urg`.
+a persistent per-mode database with `urg`: `cov_kudu_p1.vdb` (default,
+`+PMODE=1`), `cov_kudu_p0.vdb` (`--rv32`) or `cov_kudu_rv32.vdb` (`--build rv32`).
 
 ```
 source ./load_module_vcs
@@ -267,11 +275,10 @@ python3 run_dii_rvfi.py --rvfi_max 5000 --compile --cov_report
 
 `--compile` runs `./vcscomp -dii -nowave -cov` first; without it the existing
 `./simv` is reused. `--rv32` uses the same CHERIoT-capable `./simv`, adding
-`+PMODE=0` at simulation time. It does not add `-rv32` to compilation.
-Both modes use `simv.vdb` as the first-time merge base and accumulate into
-the same `cov_kudu.vdb`. Using one elaboration avoids the cross-build shape
-mismatches caused by the former `simv32` flow; older databases from different
-builds can still mismatch. Memory wait-state plusargs are randomised per invocation.
+`+PMODE=0` at simulation time, and accumulates into `cov_kudu_p0.vdb`;
+`--build rv32` runs `./simv32` into `cov_kudu_rv32.vdb`. Each partition uses its
+build's `simv.vdb`/`simv32.vdb` as the first-time merge base; never merge two
+partitions. Memory wait-state plusargs are randomised per invocation.
 
 An `illegal_bins` hit is a fatal runtime error in VCS (`simv` exits 1), and every
 illegal bin in `sim/fcov` marks a structural invariant of the design, so the
@@ -288,8 +295,8 @@ post-loop `urg` merge moves it into `--cov_dir` — stopping early would discard
 every test that had already run. Note that RVFI/trace miscompares are *not*
 detected here; comparison is a separate step after simulation.
 
-The merge base is `cov_kudu.vdb` when it exists and the compile-time `simv.vdb`
-the first time, since a raw simulation database holds test data only. `urg`
+The merge base is the partition's database when it exists and the compile-time
+design database the first time, since a raw simulation database holds test data only. `urg`
 unions the two databases, so each invocation adds to the accumulated scores; it
 also collapses all input tests into a single merged test record, so use
 `--keep_run_cov` if per-test attribution is needed. The accumulated database

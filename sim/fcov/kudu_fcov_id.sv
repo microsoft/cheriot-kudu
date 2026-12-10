@@ -146,7 +146,7 @@ module kudu_fcov_id
   // ==========================================================================
   // FC_MA_ID - decode / instruction register stage
   // ==========================================================================
-  covergroup cg_ma_id @(posedge clk_i iff rst_ni);
+  covergroup cg_ma_id(fcov_mode_e fmode) @(posedge clk_i iff rst_ni);
     option.per_instance = 1;
     option.name         = "FC_MA_ID";
 
@@ -244,14 +244,21 @@ module kudu_fcov_id
     // at retire.  Both are needed -- an instruction can decode correctly here
     // and still never retire.
     cp_cat0: coverpoint cat0
-        iff (ir_valid_o[0] && (cheri_active || !fcov_is_cheri_category(cat0)));
+        iff (ir_valid_o[0] && (cheri_active || !fcov_is_cheri_category(cat0))) {
+      ignore_bins cheri_only = cp_cat0 with
+        (fmode == FCOV_RV32 && fcov_is_cheri_category(kudu_instr_cat_e'(item)));
+    }
     cp_cat1: coverpoint cat1
-        iff (ir_valid_o[1] && (cheri_active || !fcov_is_cheri_category(cat1)));
+        iff (ir_valid_o[1] && (cheri_active || !fcov_is_cheri_category(cat1))) {
+      ignore_bins cheri_only = cp_cat1 with
+        (fmode == FCOV_RV32 && fcov_is_cheri_category(kudu_instr_cat_e'(item)));
+    }
 
     // These are 3-bit categories, not the raw 5-bit ir_errs_t masks.
     // Simultaneous RTL errors map to ERR_MULTIPLE; only encoding 7 is reserved.
     // Pack the enum as bits so VCS can bin an encoding outside its named values.
     cp_err0: coverpoint {err0} iff (ir_valid_o[0]) {
+      ignore_bins cheri_only = cp_err0 with (fmode == FCOV_RV32 && fcov_err_kind_e'(item) inside {ERR_PERM_VIO, ERR_BOUND_VIO});
       bins none = {ERR_NONE};
       bins permission = {ERR_PERM_VIO} iff (cheri_active);
       bins bounds = {ERR_BOUND_VIO} iff (cheri_active);
@@ -273,6 +280,7 @@ module kudu_fcov_id
       bins unary_imm  = {NM_UNARY_IMM};
     }
     cp_err1: coverpoint {err1} iff (ir_valid_o[1]) {
+      ignore_bins cheri_only = cp_err1 with (fmode == FCOV_RV32 && fcov_err_kind_e'(item) inside {ERR_PERM_VIO, ERR_BOUND_VIO});
       bins none = {ERR_NONE};
       bins permission = {ERR_PERM_VIO} iff (cheri_active);
       bins bounds = {ERR_BOUND_VIO} iff (cheri_active);
@@ -321,42 +329,50 @@ module kudu_fcov_id
       bins both = {2'b11};
     }
 
+    // x16-x31 are illegal in CHERI mode (RV32E, ir_decoder.sv illegal_reg_cheri).
     cp_rs1_0: coverpoint ira_dec_o.rs1 iff (ir_valid_o[0] && ira_dec_o.rf_ren[0]) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rs1_0 with (fmode == FCOV_CHERI && item >= 16);
     }
     cp_rs2_0: coverpoint ira_dec_o.rs2 iff (ir_valid_o[0] && ira_dec_o.rf_ren[1]) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rs2_0 with (fmode == FCOV_CHERI && item >= 16);
     }
     cp_rs1_1: coverpoint irb_dec_o.rs1 iff (ir_valid_o[1] && irb_dec_o.rf_ren[0]) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rs1_1 with (fmode == FCOV_CHERI && item >= 16);
     }
     cp_rs2_1: coverpoint irb_dec_o.rs2 iff (ir_valid_o[1] && irb_dec_o.rf_ren[1]) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rs2_1 with (fmode == FCOV_CHERI && item >= 16);
     }
 
     cp_cjalr_rs1_0: coverpoint (ira_dec_o.rs1 == 5'd1)
         iff (CHERIoTEn && cheri_pmode_i && ir_valid_o[0] &&
              ira_dec_o.is_jalr && ira_dec_o.rf_ren[0]) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_rs1_0 with (fmode == FCOV_RV32);
       bins ra = {1'b1};
       bins other = {1'b0};
     }
     cp_cjalr_rs1_1: coverpoint (irb_dec_o.rs1 == 5'd1)
         iff (CHERIoTEn && cheri_pmode_i && ir_valid_o[1] &&
              irb_dec_o.is_jalr && irb_dec_o.rf_ren[0]) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_rs1_1 with (fmode == FCOV_RV32);
       bins ra = {1'b1};
       bins other = {1'b0};
     }
 
     cp_rf_waddr0: coverpoint rf_waddr0_i iff (rf_we0_i) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rf_waddr0 with (fmode == FCOV_CHERI && item >= 16);
     }
     cp_rf_waddr1: coverpoint rf_waddr1_i iff (rf_we1_i) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rf_waddr1 with (fmode == FCOV_CHERI && item >= 16);
     }
     cp_rf_waddr2: coverpoint rf_waddr2_i iff (rf_we2_i) {
       bins reg_[] = {[5'd0:5'd31]};
+      ignore_bins rv32_only = cp_rf_waddr2 with (fmode == FCOV_CHERI && item >= 16);
     }
 
     x_cp_rs1_0_w0: cross cp_rs1_0, cp_rf_waddr0;
@@ -397,7 +413,7 @@ module kudu_fcov_id
     }
 
     cp_is_cheri0: coverpoint ira_dec_o.rs_cheri iff (cheri_active && ir_valid_o[0]) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_is_cheri0 with (fmode == FCOV_RV32);
     }
     cp_is_cmplx0: coverpoint ira_dec_o.is_cmplx iff (ir_valid_o[0]);
     cp_is_brkpt0: coverpoint ira_dec_o.is_brkpt iff (ir_valid_o[0]);
@@ -416,37 +432,37 @@ module kudu_fcov_id
     // 9.3 Revocation, breakpoints and CHERI serialisation
     // ======================================================================
     cp_trvk_en: coverpoint trvk_en_i iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_trvk_en with (fmode == FCOV_RV32);
       bins hit = {1'b1};
     }
     // A revocation that actually clears a tag, versus one that finds the
     // capability still valid.  Only the first has an architectural effect.
     cp_trvk_clrtag: coverpoint trvk_clrtag_i iff (cheri_active && trvk_en_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_trvk_clrtag with (fmode == FCOV_RV32);
       bins kept    = {1'b0};
       bins cleared = {1'b1};
     }
     cp_trvk_addr: coverpoint trvk_addr_i iff (cheri_active && trvk_en_i) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = cp_trvk_addr with (fmode == FCOV_RV32);
       bins reg_[] = {[1:15]};
       bins x0     = {5'd0};
     }
 
     x_cp_trvk_rs1_0: cross cp_rs1_0, cp_trvk_addr iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cp_trvk_rs1_0 with (fmode == FCOV_RV32);
       ignore_bins rs1_above_15 = binsof(cp_rs1_0) intersect {[5'd16:5'd31]};
     }
     x_cp_trvk_rs2_0: cross cp_rs2_0, cp_trvk_addr iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cp_trvk_rs2_0 with (fmode == FCOV_RV32);
       ignore_bins rs2_above_15 = binsof(cp_rs2_0) intersect {[5'd16:5'd31]};
     }
 
     x_cp_trvk_rs1_1: cross cp_rs1_1, cp_trvk_addr iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cp_trvk_rs1_1 with (fmode == FCOV_RV32);
       ignore_bins rs1_above_15 = binsof(cp_rs1_1) intersect {[5'd16:5'd31]};
     }
     x_cp_trvk_rs2_1: cross cp_rs2_1, cp_trvk_addr iff (cheri_active) {
-      option.weight = CHERIoTEn ? 1 : 0;
+      ignore_bins cheri_only = x_cp_trvk_rs2_1 with (fmode == FCOV_RV32);
       ignore_bins rs2_above_15 = binsof(cp_rs2_1) intersect {[5'd16:5'd31]};
     }
 
@@ -461,9 +477,6 @@ module kudu_fcov_id
     // (finding F-08), so debug mode has to be covered on both sides of the
     // check or the disable itself is never exercised.
     cp_debug_mode:   coverpoint debug_mode_i;
-    cp_cheri_pmode: coverpoint cheri_pmode_i iff (CHERIoTEn) {
-      option.weight = CHERIoTEn ? 1 : 0;
-    }
 
     // Prediction flags are physical decoder slots; only slots written into
     // stage 1 count. Two predicted CJALRs can be decoded together, but
@@ -471,6 +484,7 @@ module kudu_fcov_id
     cp_cjalr_predict_ok: coverpoint (cjalr_predict_ok & s1_wr_valid)
         iff (CjalrPredictEn && cheri_active && (|s0_rd_valid)) {
       option.weight = CjalrPredictEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_predict_ok with (fmode == FCOV_RV32);
       bins none = {2'b00};
       bins slot0 = {2'b01};
       bins slot1 = {2'b10};
@@ -481,6 +495,7 @@ module kudu_fcov_id
     cp_cjalr_pcc_set: coverpoint cjalr_pcc_set_o
         iff (CjalrPredictEn && cheri_active) {
       option.weight = CjalrPredictEn ? 1 : 0;
+      ignore_bins cheri_only = cp_cjalr_pcc_set with (fmode == FCOV_RV32);
       bins no_update = {1'b0};
       bins hit = {1'b1};
     }
@@ -494,7 +509,7 @@ module kudu_fcov_id
     }
   endgroup
 
-  cg_ma_id u_cg_ma_id = new();
+  cg_ma_id u_cg_ma_id = new(fcov_mode(CHERIoTEn));
 
   for (genvar i = 0; i < 2; i++) begin : gen_decoder
     localparam string DecoderName = i == 0 ? "ir0_decoder" : "ir1_decoder";
@@ -533,10 +548,9 @@ module kudu_fcov_id
       assign is_comp = ir_stage.ir1_decoder_i.ir_reg_i.is_comp;
     end
 
-    covergroup cg_ir_decoder @(posedge clk_i iff (rst_ni && sample_checks));
+    covergroup cg_ir_decoder(fcov_mode_e fmode) @(posedge clk_i iff (rst_ni && sample_checks));
       option.per_instance = 1;
       option.name = {"FC_MA_ID.", DecoderName};
-      option.weight = CHERIoTEn ? 1 : 0;
       cp_hdrm_ge4: coverpoint hdrm_ge4 iff (!debug_mode_i) { bins zero = {0}; bins one = {1}; }
       cp_hdrm_ge2: coverpoint hdrm_ge2 iff (!debug_mode_i) { bins zero = {0}; bins one = {1}; }
       cp_hdrm_ok: coverpoint hdrm_ok iff (!debug_mode_i) { bins zero = {0}; bins one = {1}; }
@@ -576,7 +590,9 @@ module kudu_fcov_id
         ignore_bins c16_no_second = binsof(cp_ferr_word.second) && binsof(cp_ferr_is_comp.c16);
       }
     endgroup
-    cg_ir_decoder u_cg_ir_decoder = new();
+    // CHERIoT-only group: not constructed (absent from the database) in RV32 mode.
+    cg_ir_decoder u_cg_ir_decoder;
+    initial if (fcov_mode(CHERIoTEn) != FCOV_RV32) u_cg_ir_decoder = new(fcov_mode(CHERIoTEn));
 
     AssertDebugSuppressesCheriErrors: assert property (
       @(posedge clk_i) disable iff (!rst_ni)

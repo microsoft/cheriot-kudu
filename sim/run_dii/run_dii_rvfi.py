@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Run archived ELFs, accumulating coverage separately for each hardware build.
+"""Run archived ELFs, accumulating coverage separately for each operating mode.
 
-The --cov_dir basename defaults to cov_kudu.vdb, producing
-cov_kudu_cheriot.vdb for CHERIoTEn=1 (both runtime modes together), or
-cov_kudu_rv32.vdb for CHERIoTEn=0. Existing unsuffixed and PMODE-partitioned
-databases are not used or modified.
+The --cov_dir basename defaults to cov_kudu.vdb, producing cov_kudu_p1.vdb for
+./simv at +PMODE=1 (default), cov_kudu_p0.vdb for ./simv at +PMODE=0 (--rv32)
+and cov_kudu_rv32.vdb for ./simv32 (--build rv32, CHERIoTEn=0). Functional
+coverage excludes the bins that are meaningless in each mode, so the modes
+have different covergroup shapes and never share a database. Existing
+unsuffixed and older _cheriot (both pmodes merged) databases are not used or
+modified.
 """
 
 import argparse
@@ -19,7 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from coverage_builds import BUILDS, build_cov_dir
+from coverage_builds import BUILDS, build_cov_dir, cov_partition
 
 
 RVFI_LOG = "rvfi_kudu_core.log"
@@ -27,7 +30,7 @@ TRACE_LOG = "trace_kudu_core.log"
 
 # Must match the metrics used at compile time by ./vcscomp -cov.
 COV_METRICS = "line+cond+tgl+fsm+branch+assert"
-# Basename for the two persistent hardware-build coverage databases.
+# Basename for the persistent per-partition coverage databases.
 DEFAULT_COV_DIR = "cov_kudu.vdb"
 
 
@@ -48,7 +51,7 @@ def parse_args():
         description=(
             "Compile the Kudu VCS DII simulator, run the ELFs listed in "
             "bin/elfs_no_conflict.list, archive the logs, and accumulate "
-            "functional coverage into a hardware-build-specific VCS database."
+            "functional coverage into a per-operating-mode VCS database."
         )
     )
     parser.add_argument(
@@ -68,16 +71,17 @@ def parse_args():
         action="store_true",
         help=(
             "select runtime +PMODE=0 without changing --build; with the default "
-            "cheriot build this tests RV32 compatibility on CHERIoT hardware"
+            "cheriot build this tests RV32 compatibility on CHERIoT hardware and "
+            "accumulates into the _p0 database"
         ),
     )
     parser.add_argument(
         "--cov_dir",
         default=DEFAULT_COV_DIR,
         help=(
-            "coverage basename; append _cheriot.vdb or _rv32.vdb after "
-            "removing an optional .vdb suffix (default: {}). Existing "
-            "unsuffixed and PMODE-partitioned databases are not merged".format(
+            "coverage basename; append _p1.vdb, _p0.vdb (--rv32) or _rv32.vdb "
+            "(--build rv32) after removing an optional .vdb suffix (default: {}). "
+            "Existing unsuffixed and _cheriot databases are not merged".format(
                 DEFAULT_COV_DIR
             )
         ),
@@ -94,7 +98,7 @@ def parse_args():
         help=(
             "compile-time coverage database holding the design data, used as the "
             "merge base the first time --cov_dir is created "
-            "(default: simv.vdb for cheriot, simv32.vdb for rv32)"
+            "(default: simv.vdb for p0/p1, simv32.vdb for rv32)"
         ),
     )
     parser.add_argument(
@@ -124,7 +128,7 @@ def parse_args():
     parser.add_argument(
         "--cov_report",
         action="store_true",
-        help="report the selected build in urgReport_cheriot or urgReport_rv32",
+        help="report the selected partition in urgReport_p1, urgReport_p0 or urgReport_rv32",
     )
     return parser.parse_args()
 
@@ -336,8 +340,8 @@ def merge_cov(run_vdb, cov_dir, design_vdb, run_dir):
     return True
 
 
-def generate_cov_report(cov_dir, run_dir, build):
-    report_dir = run_dir / "urgReport_{}".format(build)
+def generate_cov_report(cov_dir, run_dir, partition):
+    report_dir = run_dir / "urgReport_{}".format(partition)
     command = ["urg", "-full64", "-dir", str(cov_dir), "-report", str(report_dir)]
     if run_urg(command, run_dir):
         print("Coverage report written to {}".format(report_dir), flush=True)
@@ -355,8 +359,9 @@ def main():
     cov_enabled = not args.no_cov
     build = args.build
     pmode = 0 if args.rv32 or build == "rv32" else 1
+    partition = cov_partition(build, pmode)
     simv_bin = "./" + BUILDS[build]["simv"]
-    cov_dir = build_cov_dir(args.cov_dir, build)
+    cov_dir = build_cov_dir(args.cov_dir, partition)
     if not cov_dir.is_absolute():
         cov_dir = run_dir / cov_dir
     design_vdb = Path(args.design_vdb or BUILDS[build]["vdb"])
@@ -365,7 +370,7 @@ def main():
     cov_tag = sanitize_test_name(args.cov_tag or make_cov_tag())
     cov_temp = run_dir / "cov_temp"
     # Raw database for this invocation only; it is merged into cov_dir at the end.
-    run_vdb = cov_temp / "cov_run_{}_{}.vdb".format(cov_tag, build)
+    run_vdb = cov_temp / "cov_run_{}_{}.vdb".format(cov_tag, partition)
 
     compile_command = ["./vcscomp", "-dii", "-nowave", "-cov"]
     print("+ {}".format(" ".join(compile_command)), flush=True)
@@ -525,12 +530,12 @@ def main():
             if not args.keep_run_cov and run_vdb.is_dir():
                 shutil.rmtree(run_vdb)
             if args.cov_report:
-                generate_cov_report(cov_dir, run_dir, build)
+                generate_cov_report(cov_dir, run_dir, partition)
             else:
                 print(
                     "Generate a report with: submit -i urg -full64 -dir {} "
                     "-report urgReport_{}".format(
-                        cov_dir, build
+                        cov_dir, partition
                     ),
                     flush=True,
                 )
