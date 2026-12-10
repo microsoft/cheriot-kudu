@@ -22,6 +22,15 @@ Counts from the 2026-11-26 coverage campaign (each × 100 outer runs):
 | capjump | CHERIoT | Capability jumps with varied permissions, bounds and sentry types | 30 × 10000 |
 | ctxmix | CHERIoT | Dense mixed windows for the pipeline-context crosses | 30 × 10000 |
 | rv32ctxmix | RV32 | RV32IMAC counterpart of ctxmix, with AMOs and jump pairs | 20 × 10000 |
+| random, compressed | RV32 | Generic RV32 and RVC templates, PMODE=0 campaigns only (unconstrained addresses, so kept short) | 30 × 1000 |
+
+Since the per-mode coverage split (2026-12), each template runs 25 invocations
+per mode into separate p1 (PMODE=1), p0 (PMODE=0) and rv32 (simv32) databases;
+the RV32-Sail templates feed p0 and, for rv32mem and rv32ctxmix, rv32.
+
+The local flow runs the QCVEngine binary installed in $CHERIOT_TOOLS (Docker
+runs the image's copy), not the source tree: rebuild it after a template
+change, or the run stops with "Unknown template label".
 
 ## What TestRIG cannot reach
 

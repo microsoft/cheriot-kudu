@@ -31,8 +31,16 @@ generates **--case_cnt** cases of **--phase1_instr_count** instructions.
 RV32 sail-riscv model and adds **+PMODE=0**; the default is the CHERIoT Sail
 model with **+PMODE=1**. Both modes replay on the same CHERIoT-capable DII
 **simv**, so their coverage databases merge. **TestRIG/test_list.txt** holds
-the reference invocations of the campaign templates (rv32ctxmix is not yet
-listed there).
+the reference invocations of the campaign templates.
+
+**Generator version.** The local flow runs the **qcvengine-gen** installed in
+**$CHERIOT_TOOLS/haskell/bin**, not the QCVEngine source tree, and **--docker**
+runs the copy built into the image. After adding or changing a template,
+rebuild and reinstall the local binary, or rebuild the image (TestRIG README,
+"What's in the generated streams"); an outdated binary stops with
+**Unknown template label**. The binary installed on 2026-11-25 in
+**~/riscdev/cheriot_tools** predates rv32ctxmix; the 2026-11-27 runs and the
+2026-12 campaigns used a newer build placed ahead of it on **PATH**.
 
 | Option | Meaning |
 |---|---|
@@ -68,8 +76,18 @@ start from.
 | **ctxmix** | CHERIoT | Dense windows of 0–3 operations, a jump, then 1–3 operations, mixing CSR/SCR, load/store, mul/div, faulting, SYS and illegal instructions, for the pipeline-context crosses. | 30 × 10000 |
 | **rv32ctxmix** | RV32 | RV32IMAC counterpart of ctxmix that adds AMOs and jump pairs (section 4). | 20 × 10000 |
 
-**random** (plain RV32) is also registered but unused: random addresses wrap
-around into the program and the reserved areas.
+**random** and **compressed** (generic RV32 templates) were not used in the
+2026-11-26 campaign: their addresses are unconstrained, so stores wrap around
+into the program and the reserved areas or land near 0xffffffff, where the
+RV32 Sail ELF dump fails. The per-mode campaigns (section 5.1) run them under
+**PMODE=0** at 30 × 1000; Phase 1 drops the failing cases (about a quarter).
+
+**Per-mode campaigns.** Since the 2026-12 per-mode coverage split
+(**sim/fcov/README.md**), each template runs 25 invocations per mode, each mode
+into its own database: CHERIoT-Sail templates at **PMODE=1**, RV32-Sail
+templates (rv32mem, rv32ctxmix, random, compressed) at **PMODE=0**, and rv32mem
+and rv32ctxmix again on **simv32**. Case counts are as in the table, except
+rv32ctxmix at 10 cases.
 
 Reserved addresses shared by every template: reset vector 0x8000_0080, trap
 handler 0x807F_0000 (resumes at mepc + 4 and uses x15), shadow (revocation)
@@ -264,11 +282,34 @@ rv32ctxmix only) dropped 57 covered x_ir_special_ex bins, although the final
 raw merge dropped none. After any merge, compare the per-bin hole list with
 the previous database before using the new numbers.
 
+### 5.1 Per-mode campaigns (2026-12)
+
+After the per-mode coverage split, the TestRIG templates run as part of
+per-configuration campaigns that also include the stress and directed tests.
+Each campaign keeps three databases (p1: CHERIoT **simv**, **PMODE=1**;
+p0: **simv**, **PMODE=0**; rv32: **simv32**). Work areas (campaign scripts,
+logs, merged databases and averaged urg reports under **final/**):
+
+| Configuration | Work area under /home/scratch/fortress/kunyanliu/ |
+|---|---|
+| KuduCfg1 | **kudu_cov_cfg1_20261208** |
+| KuduCfg2 | **kudu_cov_cfg2_20261209** |
+| KuduCfg3 | **kudu_cov_cfg3_20261209** |
+
+**The stock runner cannot produce the rv32 database.**
+**run_cheriot_kudu_rvfi.py --vcs** always runs **build_<id>/simv** (adding
+**+PMODE=0** for RV32 Sail) and seeds a new coverage database from
+**simv.vdb**. The campaigns use a copy of the runner, in their **source/**
+snapshot, in which the environment variable **KUDU_DII_SIMV=simv32** selects
+**simv32** and its design database. Without that change, RV32-Sail templates
+contribute only to the p0 database.
+
 ## 6. Changelog
 
 | Date | Change |
 |---|---|
 | 2026-11-27 | Created. Added the rv32ctxmix template and the stress_rand ctxwin category for the x_s0_s1 / x_ir_special_ex holes. |
 | 2026-11-28 | ctxwin: never emit cjalr c0, c1 (cret on an unsealed cra); reran the stress programs. |
+| 2026-12-10 | Documented the generator-version requirement, random/compressed in PMODE=0 campaigns, per-mode campaign counts and the simv32 runner limitation; rv32ctxmix added to test_list.txt. |
 
 [testrig]: https://github.com/CHERIoT-Platform/TestRIG/tree/dii-read-from-file
