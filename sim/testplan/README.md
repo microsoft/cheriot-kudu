@@ -221,9 +221,10 @@ exclusions and closure result. Bins that cannot be meaningful in a mode are
 removed from that mode's score at run time (see the PMODE strategy below). Never merge two of
 these databases, even for RV32 tests on both hardware builds: their
 covergroup shapes differ.
-The current campaign focuses on **KuduCfg1**. The eventual target is the same
-two-report structure for **every supported kudu_cfg** (KuduCfg1/2/3),
-not a single score merged across pipelines.
+Per-mode campaigns have run on **KuduCfg1, KuduCfg2 and KuduCfg3** (results
+and remaining gaps: [TestRIG.md §5.1](TestRIG.md)). The target is the same
+per-mode report structure for **every supported kudu_cfg**, not a single
+score merged across pipelines.
 Record the actual elaborated configuration, not merely a command-line label.
 
 **PMODE strategy:** CHERIoT hardware runs PMODE=0 and PMODE=1 as separate

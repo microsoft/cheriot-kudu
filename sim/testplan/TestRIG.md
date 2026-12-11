@@ -304,6 +304,128 @@ snapshot, in which the environment variable **KUDU_DII_SIMV=simv32** selects
 **simv32** and its design database. Without that change, RV32-Sail templates
 contribute only to the p0 database.
 
+#### Results (2026-12-10)
+
+All three campaigns are complete. Each ran the same program set: 552 runs in
+p1, 396 in p0 and 347 in rv32. **Group** is the mean of the covergroup
+scores (urg **-group** report under **final/*_avg_report**). The code metrics
+are from the merged database (**final/*_report/dashboard.txt**).
+
+| Config | Mode | Group | Line | Cond | Toggle | FSM | Branch | Assert |
+|---|---|---|---|---|---|---|---|---|
+| KuduCfg1 | p1 | 99.04 | 95.73 | 82.56 | 78.78 | 84.62 | 91.43 | 99.56 |
+| KuduCfg1 | p0 | 98.54 | 91.63 | 82.73 | 60.09 | 84.62 | 87.91 | 88.67 |
+| KuduCfg1 | rv32 | 98.46 | 92.90 | 85.77 | 69.82 | 84.62 | 89.41 | 95.18 |
+| KuduCfg2 | p1 | 97.12 | 95.14 | 80.91 | 75.26 | 84.62 | 90.14 | 98.86 |
+| KuduCfg2 | p0 | 96.50 | 91.05 | 80.52 | 59.27 | 84.62 | 86.53 | 87.70 |
+| KuduCfg2 | rv32 | 96.44 | 92.29 | 83.65 | 66.82 | 84.62 | 88.04 | 94.44 |
+| KuduCfg3 | p1 | 99.00 | 95.69 | 82.41 | 78.79 | 84.62 | 91.34 | 99.56 |
+| KuduCfg3 | p0 | 98.57 | 91.48 | 81.54 | 59.89 | 84.62 | 87.58 | 88.67 |
+| KuduCfg3 | rv32 | 98.49 | 92.05 | 84.17 | 69.65 | 84.62 | 88.46 | 95.18 |
+
+Results files: **kudu_cov_cfg1_20261208/results_20261209_052429.json**,
+**kudu_cov_cfg2_20261209/results_20261210_012313.json** and
+**kudu_cov_cfg3_20261209/results_20261210_161745.json**.
+
+**Verdicts** (identical across configurations unless noted):
+
+* Directed and bug tests: all PASS, except the expected XFAIL (KUDU-019,
+  KUDU-042) and DEFER (KUDU-043, KUDU-062, KUDU-063, SAIL-ZBKB,
+  SAIL-TRIGGER) runs.
+* TestRIG: every p1 and rv32 run PASS. p0 has 2 FAIL in each
+  configuration. In cfg3 they are **testrig_10_random_012** and
+  **testrig_11_compressed_017**; in every case the comparison ends on a
+  load from address 0xffffffff after the generated address wraps (see the
+  random/compressed note in §2). p0 also has 1 to 5 CONDITIONAL passes,
+  which matched an RVFI ignore rule.
+* Stress: the 602 stress checksums (STRESS_CHK) of cfg3 equal those of cfg1,
+  except **s1301_d6i**, which timed out at 1.5M cycles on cfg3 (cfg1 needs
+  about 1.42M cycles; it is being rerun with a 3M-cycle limit).
+  Of the 34 p1 stress FAILs in cfg3, 14 are the stale ctxwin programs
+  **stress_stress_91xx_m*** (from **rv32ctx_20261127/stress/bin**, before the
+  2026-11-28 generator fix). Their fixed versions, **stress_s2_stress_91xx_m***,
+  pass. The other 20 FAILs (16 in p1, 2 in p0, 2 in rv32) are long runs that
+  time out or never print STRESS_CHK, identically in every configuration.
+  These runs contribute coverage but no verdict. The cfg1 summary reports
+  286 p1 stress FAILs. This is a false positive: the summariser's
+  **FCOV|illegal** pattern matched a VCS warning, and it was fixed before
+  cfg2.
+* **stress_stress_9109_m1** (a stale program) trips about 10^6 fcov SVA
+  failures (AssertS0S1TransferCount, AssertFifoConsumesIrAccepted,
+  AssertIr0PcTracksNxtPc and AssertTrapPcIsNxtPc) on cfg1 and cfg3. These
+  are the only assertion failures in the merged p1 databases. The cause is
+  the stale program: its trap handler returns (mret) into unloaded memory,
+  the memory model returns X, and the X fetches trip the checkers. This is
+  not an RTL bug.
+
+**Remaining functional-coverage loss** (points of group score, from
+**/home/scratch/fortress/kunyanliu/campaign_gap_1210**):
+
+| Category | cfg3 p1 | cfg3 p0 | cfg3 rv32 | cfg2 p1 |
+|---|---|---|---|---|
+| x_ir_special_ex (6 stage instances) | 0.43 | 0.73 | 0.77 | 0.48 |
+| cg_isa_operands crosses | 0.40 | 0.37 | 0.41 | 0.42 |
+| Testbench knobs (boot address, bus delay, cpuctrl off) | – | 0.20 | 0.17 | 0.08 |
+| Other single holes | 0.20 | 0.12 | 0.15 | 1.93 |
+| x_s0_s1 | 0.01 | 0.01 | 0.01 | – |
+| Total | 1.04 | 1.43 | 1.51 | 2.90 |
+
+* **KuduCfg2** loses about 1.9 points on alternate-path (AltEnable=0) and
+  RA-prediction (PredictRA=0) items: cg_ma_if, cg_ma_id, cg_ma_branch
+  cp_jalr_prediction, cg_isa_csr cp_cpuctrl_alt_en/ra_pdt_en and
+  cg_ma_issue cp_ra_update_jalr. These are unreachable in that configuration.
+  The model weights them with **CFG.X ? 1 : 0**, but the urg type score
+  still counts them. KuduCfg1 and KuduCfg3 enable both features and score
+  alike.
+* **x_ir_special_ex** has 1503 (p1), 1571 (p0) and 1663 (rv32) uncovered
+  bins across the 6 stage instances. The missing combinations are:
+  * p1: debug, irq and instruction-fetch errors against rare EX residents
+    (CHERI_INSPECT, JALR, AUIPCC, SCR, CSR, AMO, CHERI_MODIFY, LOAD_CAP).
+  * p0/rv32: commit_error and fetch errors against AUIPC, CSR, AMO, JALR,
+    JAL, LOAD_INT, DIV and MUL.
+
+  Some combinations may be structurally impossible (for example, irq while
+  an AMO is resident, or commit_error with a non-faulting resident).
+* **cg_isa_operands**: the largest are x_control_rs1/rs2_immediate
+  (35–40%), x_bitmanip_rs1/rs2/source_data, the x_memory_cs1_* cexp/size
+  crosses (p1), and x_atomic_rs1 and x_system_rs1 (p0/rv32).
+* **Single holes** (cfg3):
+  * cg_ma_dcache cp_unaligned_two_matches (load_half_off3, store_word_off3);
+  * cg_ma_if cp_bht_slot1_dropped same_entry;
+  * cg_ma_mult x_mulh_operands (int_min × minus_one) and
+    x_ex2_busy_us_op;
+  * cg_ma_issue cp_dbg_req_hold three and
+    x_prediction_resolution_recovery corners;
+  * cg_isa_csr cp_dbg_cause;
+  * cg_ma_id cp_b_near_miss0 orcb_imm;
+  * rv32 only: cp_cause/cp_mcause irq_timer;
+  * p0/rv32 only: cg_ma_top cp_boot_addr other and cp_dbus_gnt_delay d8up,
+    and cg_ma_if cp_alt_en/cp_ra_pdt_en off (the knob test
+    **rtl_cov_knobs_p1** runs only in p1).
+
+**Code coverage:**
+
+* **FSM**: 33 of 39 everywhere. The 6 missing arcs are the same in every
+  database:
+  * multdiv32 MD_ABS_A, MD_CHANGE_SIGN and MD_LAST to MD_IDLE (a flush in
+    a one-cycle divide state);
+  * cmplx_unit AMO_WRITE to IDLE (a flush during the AMO write);
+  * load_store_unit WAIT_GNT_MIS to IDLE;
+  * tracer AMO_T_WAIT1 to AMO_T_WAIT0 (verification code).
+* **Assertions**:
+  * **AssertSvaCmplxWrHold** is uncovered in every mode. Its antecedent, an
+    AMO write held by lspl_rdy_i low, never occurs; that is the same
+    condition the missing AMO_WRITE arc needs.
+  * p1 also misses **AssertRfNoTagPmode0**, a PMODE=0 check.
+  * The 52 (p0) and 20 (rv32) other uncovered assertions are CHERI-only
+    checks, vacuous in RV32 operation.
+* **Toggle and condition**: low in p0 (60%) because the CHERIoT datapath is
+  idle in that mode. Per-mode toggle is not a meaningful sign-off measure for
+  hardware that is exercised in both modes.
+
+Prioritised next steps are in the DV documentation, "Known gaps and next
+steps" (**doc/dv/docs/status/next-steps.md**).
+
 ## 6. Changelog
 
 | Date | Change |
@@ -311,5 +433,6 @@ contribute only to the p0 database.
 | 2026-11-27 | Created. Added the rv32ctxmix template and the stress_rand ctxwin category for the x_s0_s1 / x_ir_special_ex holes. |
 | 2026-11-28 | ctxwin: never emit cjalr c0, c1 (cret on an unsealed cra); reran the stress programs. |
 | 2026-12-10 | Documented the generator-version requirement, random/compressed in PMODE=0 campaigns, per-mode campaign counts and the simv32 runner limitation; rv32ctxmix added to test_list.txt. |
+| 2026-12-10 | Added the KuduCfg1/2/3 per-mode campaign results, verdict analysis and remaining-gap breakdown (§5.1). |
 
 [testrig]: https://github.com/CHERIoT-Platform/TestRIG/tree/dii-read-from-file

@@ -1,13 +1,15 @@
 # Current status
 
-Snapshot as of **2026-12-04**. The dated sections of the source documents
-are authoritative; this page summarises them. The open work is listed in
+Snapshot as of **2026-12-10** (coverage campaigns); the regression, formal
+and bug sections are as of 2026-12-04. The dated sections of the source
+documents are authoritative; this page summarises them. The open work is listed in
 [Known gaps and next steps](next-steps.md).
 
 ## Summary
 
 | Item | Status |
 |---|---|
+| Per-mode coverage campaigns | KuduCfg1, KuduCfg2 and KuduCfg3 complete (p1, p0, rv32); group score 98.5–99.0 on KuduCfg1/3, 96.4–97.1 on KuduCfg2 |
 | Full regression (345 runs) | 338 PASS, 7 XFAIL (open or deferred bugs), 0 FAIL |
 | Bugs KUDU-001 to KUDU-077 | 68 fixed, 2 open, 3 deferred, 3 waived, 1 not a bug |
 | fcov SVAs (fv1) | All proven on KuduCfg1, both pmodes, except one waived CEX (INT-3) |
@@ -32,9 +34,28 @@ tests; these are not yet part of the regression.
 
 ## Coverage
 
-Latest merged campaign (KuduCfg1, 2026-11-28): score 92.14, line 97.00,
-condition 90.55, toggle 79.92, FSM 84.62, branch 93.88, assertion 99.78,
-group 99.23. See [Coverage](../coverage/index.md).
+Per-mode campaigns of 2026-12-08 to 2026-12-10 (TestRIG templates, stress and
+directed tests; one database per mode). Details, verdicts and the gap breakdown
+are in
+[TestRIG.md §5.1](https://github.com/microsoft/cheriot-kudu/blob/main/sim/testplan/TestRIG.md).
+
+| Config | p1 group | p0 group | rv32 group | p1 line | p1 FSM |
+|---|---|---|---|---|---|
+| KuduCfg1 | 99.04 | 98.54 | 98.46 | 95.73 | 84.62 |
+| KuduCfg2 | 97.12 | 96.50 | 96.44 | 95.14 | 84.62 |
+| KuduCfg3 | 99.00 | 98.57 | 98.49 | 95.69 | 84.62 |
+
+* KuduCfg2's lower score comes from alternate-path and RA-prediction items
+  that are unreachable in that configuration but still weighted (about 1.9
+  points).
+* No new RTL failure was found:
+  * every directed, bug, TestRIG p1/rv32 and checksummed stress run matches;
+  * the 2 p0 TestRIG FAILs per configuration are generator address
+    wrap-around;
+  * the only SVA failures come from a stale stress program.
+* Remaining loss on KuduCfg1/3: x_ir_special_ex (0.4–0.8 points),
+  cg_isa_operands crosses (about 0.4), testbench knobs in p0/rv32 (about
+  0.2) and single holes (0.1–0.2).
 
 ## Formal
 
