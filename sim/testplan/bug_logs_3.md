@@ -56,6 +56,7 @@ continue from `bug_logs_2.md` (KUDU-001..069).
 | KUDU-075 | Fixed | Medium | Branch prediction / traps | `rtl/branch_predict.sv:344-369`, `rtl/branch_unit.sv:90`, `rtl/issuer.sv:876-899` | After a return predicted from an odd ra/cra, an interrupt or debug entry saves an odd mepc/dpc (gap in the KUDU-039 fix) | `sim/tests_2/rtl_bug_ra_pred_odd_epc` |
 | KUDU-076 | Fixed | Low | LSU / CSR | `rtl/load_store_unit.sv:379`, `:420`, `:588-613`, `:644` | A first-half bus error of a split access leaves `bus_err_q` set, so the next failing CSR/SCR access traps with that bus-error cause and mtval instead of illegal instruction / CHERI ASR | `sim/tests_2/rtl_bug_csr_stale_bus_err` |
 | KUDU-077 | Fixed | Low (debugger-visible) | CSR / debug | `rtl/cs_registers.sv:1659-1661`, `:1741-1743` | In CHERIoT mode a DEPCC write with an odd address keeps bit 0 (not legalized like MEPCC or the RV32 dpc); dret then resumes at the odd address and a trap there saves an odd mepc | `sim/tests_2/rtl_bug_depcc_odd` |
+| KUDU-078 | Not reproduced (fixed as KUDU-017/018) | Low (CHERI CSR) | LSU / CSR | `rtl/load_store_unit.sv:552-560`, `rtl/cs_registers.sv:551`, `:565` | Imported from [cheriot-ibex #109](https://github.com/microsoft/cheriot-ibex/issues/109): without PCC.ASR, writes to the counter CSRs are silently dropped instead of trapping, and mhpmcounter reads retire. Kudu already traps both | `sim/tests_2/rtl_bug_csr_asr_allowlist` (write cases) |
 
 KUDU-072 and KUDU-073 have the same root cause and fix. The issuer latches
 `special_case_q` at the WAIT_CMT0 decision, but re-derives the cause from live
@@ -581,6 +582,53 @@ DS10-1 and DS10-2 have since been fixed (2026-12-04); DS10-3 remains a note.
 - **Suggested fix:** add `cheri_depcc_wr` to the is_mepcc argument at
   `rtl/cs_registers.sv:1661`:
   `(rv32_mepc_wr | rv32_depc_wr | cheri_mepcc_wr | cheri_depcc_wr)`.
+
+---
+
+## KUDU-078: counter CSR accesses without ASR (cheriot-ibex #109)
+
+- **Source:** [microsoft/cheriot-ibex#109](https://github.com/microsoft/cheriot-ibex/issues/109)
+  (2026-12-10), "Counter CSR writes without ASR permission are silently
+  dropped instead of trapping". Found in cheriot-ibex by formal verification
+  against the CHERIoT Sail `ext_check_CSR` property; proposed fix in
+  cheriot-ibex PR #110. Logged here to record whether Kudu is affected.
+- **Status:** Not reproduced in Kudu; already fixed as KUDU-017 (write case)
+  and KUDU-018 (illegal CSR before ASR), see `bug_logs_1.md`. Checked by
+  RTL inspection on 2026-12-10; the write case is covered by
+  `sim/tests_2/rtl_bug_csr_asr_allowlist` cases 0-3. No directed test reads
+  an unimplemented mhpmcounter without ASR.
+- **Issue in cheriot-ibex:**
+  - `ibex_decoder.sv` sets `csr_cheri_always_ok_o` for every CSR in
+    0xB00-0xB9F and 0xC00-0xC9F, whether or not the
+    instruction writes it, so no ASR exception is raised.
+  - `ibex_cs_registers.sv` then drops the write (`csr_we_int` needs
+    PERM_SR), and the instruction retires as if it had succeeded
+    (`csrrw x0, mcycle, x0`, `csrrs x7, mcycle, x1` with x1 != 0).
+  - `csrr x7, mhpmcounter3` retires and reads 0, although Sail allows only
+    reads of mcycle, minstret, mcycleh, minstreth, cycle, time, instret,
+    cycleh, timeh and instreth without ASR.
+- **Kudu behaviour:**
+
+  | Access without ASR (PMODE=1) | Kudu | Sail | Why |
+  |---|---|---|---|
+  | Write (CSRRW/CSRRWI, or CSRRS/CSRRC with rs1/uimm != 0) to any counter | CHERI ASR fault (mcause 0x1c) | ASR fault | `csr_cheri_always_ok` requires `csr_op_o == CSR_OP_READ` (`rtl/load_store_unit.sv:552`, KUDU-017) |
+  | Read of mcycle, minstret, mcycleh, minstreth | Retires | Retires | Same allow-list as Sail for the implemented counters |
+  | Read of mhpmcounter3-31(h) | Illegal instruction (mcause 0x2) | ASR fault if Sail implements them | `MHPMCounterNum` = 0 (`rtl/kudu_top.sv:614` does not override it), so `illegal_csr` is set (`rtl/cs_registers.sv:551`, `:565`), and the illegal-CSR trap has priority over ASR (KUDU-018) |
+  | Read of cycle, time, instret (0xC00-0xC9F) | Illegal instruction | Retires if implemented | The user-level counters are not implemented (`rtl/cs_registers.sv` `default` case) |
+
+  The remaining differences in the last two rows are about which counters
+  exist (a platform choice, like the WARL/platform differences of the CSR
+  probes in `bug_logs_2.md`); they are not an ASR bypass. Kudu's allow-list itself
+  still accepts any read in 0xB00-0xB9F and 0xC00-0xC9F,
+  so it would become an ASR bypass if more counters were implemented
+  (MHPMCounterNum > 0) or the user-level counters were added; restricting it
+  to the Sail address list (the second half of the KUDU-017 suggested fix,
+  and of the #109 patch) would close that.
+- **Why the end-to-end proof did not see it:** fv2 excludes every counter
+  CSR from its instruction scope (`fv2/check/top.sv` `insn_in_scope`,
+  METHOD.md §1.3, README §6.1 "CSR scope"), and `Inv_F_CsrErr`
+  (`fv2/check/inv.sv`) checks Kudu's CSR error against a copy of Kudu's own
+  allow-list rather than Sail's. The KUDU-017 fix also predates fv2.
 
 ---
 

@@ -62,6 +62,11 @@ assumptions are in [VARIANTS.md](VARIANTS.md).
   mhpm*, mcountinhibit), trigger, debug and PMP CSRs, cpuctrl, and the
   illegal-instruction trap for an unimplemented CSR number.
 - The spec is fed mcycle = 0 and mcounteren = 0.
+- Limitation: an excluded CSR access is not compared at all, so its trap
+  outcome (ASR fault, illegal instruction, or retire) is unchecked, although
+  it does not depend on counter values. The CHERI ASR allow-list for the
+  counters is therefore not verified against Sail ext_check_CSR (see
+  cheriot-ibex #109 and KUDU-078; README §6.1 "CSR permission check").
 - The former Env_NoBrkpt assume is an assert (Scope_NoBrkpt: triggers
   cannot be armed). Scope_IsComp checks Kudu's length decode against the
   raw low bits.

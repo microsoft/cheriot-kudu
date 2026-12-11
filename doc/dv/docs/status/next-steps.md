@@ -31,8 +31,8 @@ coverage. Priority 3 is code coverage. Priority 4 is sign-off reporting.
 3. **Make every stress run produce a verdict.** 20 runs (16 p1, 2 p0, 2
    rv32) time out or never print STRESS_CHK in every configuration. Raise
    their +TIMEOUT, or shorten the programs, so that they end with a checksum.
-   Confirm that s1301_d6i passes on KuduCfg3 with a 3M-cycle limit (rerun in
-   progress).
+   Raise s1301_d6i's limit as well: on KuduCfg3 it needs 1.545M cycles, more
+   than its 1.5M limit, and passes with the cfg1 checksum when given 3M.
 4. **Clear the p0 TestRIG failures.** The 2 FAILs per configuration
    (random/compressed templates, loads at 0xffffffff after address
    wrap-around) are a generator artefact. Either constrain the RV32
@@ -122,6 +122,15 @@ coverage. Priority 3 is code coverage. Priority 4 is sign-off reporting.
 - Open harness gaps from the two reviews: an end-to-end memory model,
   longer bus delays, reset-value comparison, out-of-scope CSRs and debug
   mode.
+- CSR permission checks: the end-to-end proof, like the cheriot-ibex formal
+  flow, excludes the counter CSRs (and other CSRs outside a whitelist)
+  entirely, so not even their trap outcome is compared with Sail.
+  [cheriot-ibex #109](https://github.com/microsoft/cheriot-ibex/issues/109),
+  an ASR bypass on counter CSRs, went undetected for this reason; Kudu is
+  not affected (KUDU-078). To improve: bring every Zicsr encoding into scope
+  and compare the trap outcome and mcause with Sail ext_check_CSR, with the
+  counter read data either taken from Kudu or left unchecked; replace
+  Inv_F_CsrErr's copy of Kudu's allow-list with Sail's. See fv2 README §6.1.
 - Other configurations, the dcache in the end-to-end harness, and
   CHERIoT-capable hardware run in RV32 mode.
 

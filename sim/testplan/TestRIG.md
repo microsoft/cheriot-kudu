@@ -339,8 +339,10 @@ Results files: **kudu_cov_cfg1_20261208/results_20261209_052429.json**,
   random/compressed note in §2). p0 also has 1 to 5 CONDITIONAL passes,
   which matched an RVFI ignore rule.
 * Stress: the 602 stress checksums (STRESS_CHK) of cfg3 equal those of cfg1,
-  except **s1301_d6i**, which timed out at 1.5M cycles on cfg3 (cfg1 needs
-  about 1.42M cycles; it is being rerun with a 3M-cycle limit).
+  except **s1301_d6i**, which timed out at 1.5M cycles on cfg3. A rerun with
+  +TIMEOUT=3000000 passes with the cfg1 checksum (39bb950c) at 1,545,062
+  cycles, so the program is just slower on cfg3 (cfg1 needs about 1.42M
+  cycles).
   Of the 34 p1 stress FAILs in cfg3, 14 are the stale ctxwin programs
   **stress_stress_91xx_m*** (from **rv32ctx_20261127/stress/bin**, before the
   2026-11-28 generator fix). Their fixed versions, **stress_s2_stress_91xx_m***,
