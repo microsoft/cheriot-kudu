@@ -99,6 +99,7 @@ module kudu_fcov_csr
     unique case (a) inside
       CSR_MVENDORID, CSR_MARCHID, CSR_MIMPID, CSR_MHARTID,
       CSR_MSTATUS, CSR_MISA, CSR_MIE, CSR_MTVEC, CSR_MCOUNTEREN,
+      CSR_MSTATUSH, CSR_MENVCFG, CSR_MENVCFGH,
       CSR_MSCRATCH, CSR_MEPC, CSR_MCAUSE, CSR_MTVAL, CSR_MIP,
       CSR_DCSR, CSR_DPC, CSR_DSCRATCH0, CSR_DSCRATCH1,
       CSR_MCOUNTINHIBIT, CSR_MCYCLE, CSR_MINSTRET, CSR_MCYCLEH, CSR_MINSTRETH,
@@ -282,6 +283,7 @@ module kudu_fcov_csr
       bins csr[] = {
         CSR_MVENDORID, CSR_MARCHID, CSR_MIMPID, CSR_MHARTID,
         CSR_MSTATUS, CSR_MISA, CSR_MIE, CSR_MTVEC, CSR_MCOUNTEREN,
+        CSR_MSTATUSH, CSR_MENVCFG, CSR_MENVCFGH,
         CSR_MSCRATCH, CSR_MEPC, CSR_MCAUSE, CSR_MTVAL, CSR_MIP,
         [CSR_PMPCFG0:CSR_PMPCFG3], [CSR_PMPADDR0:CSR_PMPADDR15],
         CSR_MSECCFG, CSR_MSECCFGH,
@@ -455,7 +457,8 @@ module kudu_fcov_csr
       option.weight = 0; type_option.weight = 0;
       bins inc = {1'b1};
     }
-    // KUDU-042: mstatush (0x310) is not implemented.
+    // KUDU-042 (fixed): mstatush (0x310) is implemented; this bin is
+    // expected to be hit now.
     cp_mstatush: coverpoint illegal_csr_insn_o
         iff (csr_access_i && (12'(csr_addr_i) == 12'h310)) {
       option.weight = 0; type_option.weight = 0;

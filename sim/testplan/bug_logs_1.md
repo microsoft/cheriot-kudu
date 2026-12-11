@@ -56,7 +56,7 @@ against the base `sail-riscv/model/` sources.
 | KUDU-039 | **Fixed** (`546cc56`) | Branch/trap | `rtl/branch_unit.sv:65-72`, `rtl/issuer.sv:875-876` | A JALR to an odd target leaves bit 0 set in the saved next PC; an interrupt then writes an odd mepc (or dpc) | `sim/tests_2/rtl_bug_jalr_odd_epc/` |
 | KUDU-040 | **Fixed** (`d290cd0`) | Debug | `rtl/issuer.sv:951-954` | Halt request while `dcsr.step = 1` reports `dcsr.cause` STEP instead of HALTREQ | `sim/tests_2/rtl_bug_halt_step_cause/` |
 | KUDU-041 | **Fixed** (`85bbd3f`) | CSR/trap | `rtl/load_store_unit.sv:628-630` | Illegal CSR access reports mtval = 0; every other illegal instruction (and cheriot-ibex) reports the instruction bits | `sim/tests_2/rtl_bug_csr_mtval_mstatush/` |
-| KUDU-042 | Open (low) | CSR | `rtl/cs_registers.sv` | `mstatush` (0x310) is not implemented and raises illegal instruction | `sim/tests_2/rtl_bug_csr_mtval_mstatush/` |
+| KUDU-042 | **Fixed** | CSR | `rtl/cs_registers.sv` | `mstatush` (0x310) is not implemented and raises illegal instruction | `sim/tests_2/rtl_bug_csr_mtval_mstatush/` |
 | KUDU-043 | **Deferred** (low) | CHERI CSR | `rtl/cs_registers.sv:1029`, `rtl/kudu_top.sv:684` | CDBG_CTRL (0xBC4) is writable but `csr_dbg_tclr_fault_o` is unconnected, so it has no effect | `sim/tests_2/rtl_bug_csr_mtval_mstatush/` |
 | KUDU-044 | **Fixed** (`f6dddaa`) | Fetch/ALT | `rtl/fetch_fifo64.sv:156-174`, `rtl/branch_predict.sv:309-310`, `rtl/issuer.sv:701-705` | ALT tag fields (`alt_valid`, `alt_id`, `alt_seq`) of the fetch output are never driven; with the predictor off they reach the IR stage as X and make `ex_alt_ctrl_o.cancel`/`id0`/`id1` X | review checker (/home/scratch/fortress/kunyanliu/kudu_temp) |
 | KUDU-045 | **Deferred** (low) | Fetch/ALT | `rtl/fetch_fifo64.sv:459,476` | `alt_err_event` (apply of a free ALT entry) is computed but unused; no assertion | code review |
@@ -1611,13 +1611,18 @@ Benign or dead items:
 
 ## KUDU-042: mstatush is not implemented
 
-- **Status:** Open (low); found 2026-10-25.
+- **Status:** Fixed 2026-12-11 (low); found 2026-10-25. Found again by a
+  formal comparison of every CSR number with the Sail model (fv2 harness,
+  E2E_CSR_ALL), which also found KUDU-079.
 - **Location:** `rtl/cs_registers.sv` (no case for 0x310).
 - **Description:** `mstatush` (0x310) is defined for RV32 by the privileged
   spec (1.12 and later) and holds MBE/SBE. Accesses raise illegal instruction.
 - **Expected:** reads 0; writes ignored (MBE/SBE are 0).
 - **Observed:** mcause **2** on `csrr`/`csrw`.
 - **Suggested fix:** add a read-only-zero `mstatush`.
+- **Fix:** `CSR_MSTATUSH` (`rtl/csr_pkg.sv`) reads 0 in the
+  `rtl/cs_registers.sv` read mux; writes are ignored. In CHERIoT mode an
+  access without PCC.ASR now takes the CHERI ASR fault, as in Sail.
 - **Reproducer:** `sim/tests_2/rtl_bug_csr_mtval_mstatush/` (rv32 c5-c7,
   cheri c2-c4).
 - **Evidence:** as KUDU-041.
