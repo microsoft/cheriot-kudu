@@ -339,6 +339,17 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
         csr_rdata32[CSR_MSTATUS_TW_BIT]                               = mstatus_q.tw;
       end
 
+      // mstatush: upper half of mstatus, mandatory on RV32 (privileged spec
+      // 1.12). Its only fields, MBE and SBE, are read-only zero (little-endian
+      // only), so it reads as 0 and writes are ignored (KUDU-042).
+      CSR_MSTATUSH: csr_rdata32 = '0;
+
+      // menvcfg/menvcfgh: required when U-mode is supported (privileged spec
+      // 1.12). None of their fields is implemented, so both read as 0 and
+      // writes are ignored (KUDU-079).
+      CSR_MENVCFG,
+      CSR_MENVCFGH: csr_rdata32 = '0;
+
       // misa
       CSR_MISA: csr_rdata32 = misa_value_masked;
 

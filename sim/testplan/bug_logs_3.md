@@ -57,6 +57,7 @@ continue from `bug_logs_2.md` (KUDU-001..069).
 | KUDU-076 | Fixed | Low | LSU / CSR | `rtl/load_store_unit.sv:379`, `:420`, `:588-613`, `:644` | A first-half bus error of a split access leaves `bus_err_q` set, so the next failing CSR/SCR access traps with that bus-error cause and mtval instead of illegal instruction / CHERI ASR | `sim/tests_2/rtl_bug_csr_stale_bus_err` |
 | KUDU-077 | Fixed | Low (debugger-visible) | CSR / debug | `rtl/cs_registers.sv:1659-1661`, `:1741-1743` | In CHERIoT mode a DEPCC write with an odd address keeps bit 0 (not legalized like MEPCC or the RV32 dpc); dret then resumes at the odd address and a trap there saves an odd mepc | `sim/tests_2/rtl_bug_depcc_odd` |
 | KUDU-078 | Not reproduced (fixed as KUDU-017/018) | Low (CHERI CSR) | LSU / CSR | `rtl/load_store_unit.sv:552-560`, `rtl/cs_registers.sv:551`, `:565` | Imported from [cheriot-ibex #109](https://github.com/microsoft/cheriot-ibex/issues/109): without PCC.ASR, writes to the counter CSRs are silently dropped instead of trapping, and mhpmcounter reads retire. Kudu already traps both | `sim/tests_2/rtl_bug_csr_asr_allowlist` (write cases) |
+| KUDU-079 | Fixed | Low (CSR) | CSR | `rtl/cs_registers.sv` (no case for 0x30A/0x31A) | `menvcfg` (0x30A) and `menvcfgh` (0x31A) are not implemented and raise illegal instruction, although privileged spec 1.12 requires them when U-mode is supported | Hand-encoded CSR probes (Verilator, PMODE=0/1 and rv32); no directed test yet |
 
 KUDU-072 and KUDU-073 have the same root cause and fix. The issuer latches
 `special_case_q` at the WAIT_CMT0 decision, but re-derives the cause from live
@@ -631,6 +632,28 @@ DS10-1 and DS10-2 have since been fixed (2026-12-04); DS10-3 remains a note.
   allow-list rather than Sail's. The KUDU-017 fix also predates fv2.
 
 ---
+
+## KUDU-079: menvcfg and menvcfgh are not implemented
+
+- **Status:** Fixed 2026-12-11 (low); found 2026-12-11 by a formal
+  comparison of every CSR number with the Sail model (fv2 harness,
+  E2E_CSR_ALL), together with KUDU-042.
+- **Location:** `rtl/cs_registers.sv` (no case for 0x30A or 0x31A; the
+  `default` branch marks them illegal).
+- **Description:** privileged spec 1.12, section 3.1.18: "If U-mode is not
+  supported, then registers menvcfg and menvcfgh do not exist". Kudu supports
+  U-mode (misa.U = 1), so both must exist. Their fields (FIOM, CBIE, CBCFE,
+  CBZE, PBMTE, STCE) may all be read-only zero on Kudu. The Sail model
+  defines both, with FIOM read-only zero in the fv2 spec (`fv2/spec/stub.sv`).
+- **Expected:** M-mode reads return 0 and writes are ignored; U-mode accesses
+  raise illegal instruction (privilege).
+- **Observed:** mcause **2** on every access in M-mode, at PMODE=0, PMODE=1
+  and in the rv32 build.
+- **Fix:** `CSR_MENVCFG` and `CSR_MENVCFGH` (`rtl/csr_pkg.sv`) read 0 in the
+  `rtl/cs_registers.sv` read mux; writes are ignored. In CHERIoT mode an
+  access without PCC.ASR takes the CHERI ASR fault, as in Sail.
+- **Reproducer:** none in `sim/tests_2` yet; menvcfg/menvcfgh cases would fit
+  in `rtl_bug_csr_mtval_mstatush`.
 
 ## Debug spec 1.0 compatibility (round 10, 2026-11-30)
 
