@@ -110,6 +110,8 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
   logic [1:0]     sbdfifo_wr_rdy, sbdfifo_rd_rdy;  
   sbd_fifo_t      sbdfifo_wdata0, sbdfifo_wdata1;  
   sbd_fifo_t      sbdfifo_rdata0, sbdfifo_rdata1;  
+  logic [NLocW-1:0]   loc_ret_cnt;
+  logic [RetCntW-1:0] cmt_ret_cnt, instr_ret_num;
                   
   logic           alupl0_valid, alupl1_valid, lspl_valid, multpl_valid;
   logic           cmt_alupl0_rdy, cmt_alupl1_rdy, cmt_lspl_rdy, cmt_multpl_rdy;
@@ -355,6 +357,7 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
     .sbdfifo_wr_valid_o        (sbdfifo_wr_valid        ),  
     .sbdfifo_wdata0_o          (sbdfifo_wdata0          ),  
     .sbdfifo_wdata1_o          (sbdfifo_wdata1          ),  
+    .loc_ret_cnt_o             (loc_ret_cnt             ),
     .branch_info_i             (branch_info             ),
     .ir0_jalr_target_i         (ir0_jalr_target         ),
     .ir1_jalr_target_i         (ir1_jalr_target         ),
@@ -599,6 +602,7 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
     .cmt_regwr_o        (cmt_regwr          ),
     .cmt_err_o          (cmt_err            ),
     .cmt_err_info_o     (cmt_err_info       ),
+    .cmt_ret_cnt_o      (cmt_ret_cnt        ),
     .rf_waddr0_o        (rf_waddr0          ),
     .rf_wdata0_o        (rf_wdata0          ),
     .rf_we0_o           (rf_we0             ),
@@ -610,6 +614,8 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
     .rf_we2_o           (rf_we2             )
   );                  
   
+  assign instr_ret_num = cmt_ret_cnt + RetCntW'(loc_ret_cnt);
+
   // Select which pipeline handles CSR/SCR read/write
   cs_registers #(
     .CHERIoTEn (CHERIoTEn),
@@ -670,7 +676,7 @@ module kudu_top import kudu_cfg_pkg::*; import super_pkg::*;  #(
     .csr_restore_mret_i           (csr_restore_mret),
     .csr_restore_dret_i           (csr_restore_dret),
 
-    .instr_ret_i                  (1'b0),
+    .instr_ret_i                  (instr_ret_num),
     .instr_ret_compressed_i       (1'b0),
     .instr_ret_spec_i             (1'b0),
     .instr_ret_compressed_spec_i  (1'b0),

@@ -6,7 +6,7 @@
 
 Reproduces KUDU-019: minstret never increments
 
-Expected on HEAD: XFAIL (KUDU-019 is open).
+Expected on HEAD: PASS (bug fixed).
 
 Run from anywhere: ./run.py [--build <dir with simv/simv32>] [--work <new dir>]
 (see ../common/kudu_test.py and sim/testplan/direct_tests.md).

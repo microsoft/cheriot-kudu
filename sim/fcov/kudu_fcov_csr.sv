@@ -73,7 +73,7 @@ module kudu_fcov_csr
   input logic        mshwm_en,
   input logic        mshwmb_en,
   input logic        csr_lsu_wr_req_i,
-  input logic        instr_ret_i,
+  input logic [RetCntW-1:0] instr_ret_i,
   // cpuctrl (0x7C0) register (connected by .*)
   input cpu_ctrl_t   cpuctrl_q
 );
@@ -450,10 +450,10 @@ module kudu_fcov_csr
     }
 
     // Tripwires for open bugs (weight 0; expected empty until the fix).
-    // KUDU-019: minstret never increments (instr_ret_i tied off in kudu_top).
+    // KUDU-019 (fixed): minstret increments; instr_ret_i is now driven.
     cp_minstret_inc: coverpoint instr_ret_i {
       option.weight = 0; type_option.weight = 0;
-      bins inc = {1'b1};
+      bins inc = {[1:$]};
     }
     // KUDU-042: mstatush (0x310) is not implemented.
     cp_mstatush: coverpoint illegal_csr_insn_o
@@ -568,7 +568,7 @@ module kudu_sva_csr
   input logic [63:0]         minstret_raw,
   input logic [31:0]         mhpmcounter_we,
   input logic [31:0]         mhpmcounterh_we,
-  input logic                instr_ret_i,
+  input logic [RetCntW-1:0]  instr_ret_i,
 
   // --- debug triggers --------------------------------------------------------
   input logic [BrkptNum-1:0] tmatch_control_o,
@@ -950,11 +950,12 @@ module kudu_sva_csr
 `endif
 `endif
 
-  // cs_registers.sv:1255,1337-1349: minstret counts retired instructions
-  // unless inhibited (no CSR write).
+  // minstret adds the number of retired instructions each cycle unless
+  // inhibited (no CSR write).
   AssertMinstretCount: assert property (@(posedge clk_i) disable iff (!rst_ni)
     !(mhpmcounter_we[2] || mhpmcounterh_we[2]) |=>
-      (minstret_raw == $past(minstret_raw) + 64'($past(instr_ret_i && !mcountinhibit[2]))))
+      (minstret_raw == $past(minstret_raw) +
+                       64'($past(mcountinhibit[2] ? '0 : instr_ret_i))))
     else $error("SVA_CSR: minstret did not count correctly");
 
   // ==========================================================================

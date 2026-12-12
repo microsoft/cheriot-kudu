@@ -98,7 +98,7 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
   input  logic                 csr_restore_mret_i,
   input  logic                 csr_restore_dret_i,
   // Performance Counters
-  input  logic                 instr_ret_i,                 // instr retired in ID/EX stage
+  input  logic [RetCntW-1:0]   instr_ret_i,                 // number of instrs retired
   input  logic                 instr_ret_compressed_i,      // compressed instr retired
   input  logic                 instr_ret_spec_i,            // speculative instr_ret_i
   input  logic                 instr_ret_compressed_spec_i, // speculative instr_ret_compressed_i
@@ -1257,7 +1257,7 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
     // active counters
     mhpmcounter_incr[0]  = 1'b1;                   // mcycle
     mhpmcounter_incr[1]  = 1'b0;                   // reserved
-    mhpmcounter_incr[2]  = instr_ret_i;            // minstret
+    mhpmcounter_incr[2]  = |instr_ret_i;           // minstret
     mhpmcounter_incr[3]  = dside_wait_i;           // cycles waiting for data memory
     mhpmcounter_incr[4]  = iside_wait_i;           // cycles waiting for instr fetches
     mhpmcounter_incr[5]  = mem_load_i;             // num of loads
@@ -1336,11 +1336,12 @@ module cs_registers import kudu_cfg_pkg::*; import super_pkg::*; import csr_pkg:
   // minstret
   ibex_counter #(
     .CounterWidth(64),
-    .ProvideValUpd(1)
+    .ProvideValUpd(1),
+    .IncWidth(RetCntW)
   ) minstret_counter_i (
     .clk_i(clk_i),
     .rst_ni(rst_ni),
-    .counter_inc_i(mhpmcounter_incr[2] & ~mcountinhibit[2]),
+    .counter_inc_i(instr_ret_i & {RetCntW{~mcountinhibit[2]}}),
     .counterh_we_i(mhpmcounterh_we[2]),
     .counter_we_i(mhpmcounter_we[2]),
     .counter_val_i(csr_wdata32),

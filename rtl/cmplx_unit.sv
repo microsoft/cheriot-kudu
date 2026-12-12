@@ -72,7 +72,9 @@ module cmplx_unit import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; #
                                  (cmplx_fsm_cs == AMO_WRITE);
                                  // || (cmplx_fsm_cs == AMO_READ) || (cmplx_fsm_cs == AMO_WRITE);
 
-  assign cmplx_sbd_wdata_o = '{5'h1 << 3, ir_dec_q.pc};
+  // the AMO retires once, with its write phase
+  assign cmplx_sbd_wdata_o = '{pl: 5'h1 << 3, nloc: '0, ret: (cmplx_fsm_cs == AMO_WRITE),
+                               pc: ir_dec_q.pc};
   assign cmplx_sbd_wr_o    = cmplx_lsu_req_valid_o & lspl_rdy_i;
 
   always_comb begin 
