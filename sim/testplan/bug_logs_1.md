@@ -33,7 +33,7 @@ against the base `sail-riscv/model/` sources.
 | KUDU-016 | **Fixed** (`1663deb`) | CHERI CSR/LSU | `rtl/cs_registers.sv:983-986`, `rtl/load_store_unit.sv:578` | Store issued in the cycle a `csrw mshwm/mshwmb` commits is checked against stale MSHWM/MSHWMB | `sim/tests_2/rtl_bug_mshwm_csr_store_order/` |
 | KUDU-017 | **Fixed** (`0e68d2e`) | CHERI CSR | `rtl/load_store_unit.sv:588-590` | Writes to mcycle/minstret(h) are allowed without PCC.ASR | `sim/tests_2/rtl_bug_csr_asr_allowlist/` |
 | KUDU-018 | **Fixed** (`85bbd3f`) | CHERI CSR/trap | `rtl/load_store_unit.sv:579,596` | Unimplemented CSR without PCC.ASR raises a CHERI fault instead of illegal instruction | `sim/tests_2/rtl_bug_csr_asr_allowlist/` |
-| KUDU-019 | Open | CSR/counters | `rtl/kudu_top.sv:660-672` | minstret never increments (retire/event inputs of `cs_registers` tied to 0) | `sim/tests_2/rtl_bug_minstret_write_order/` |
+| KUDU-019 | **Fixed** | CSR/counters | `rtl/kudu_top.sv:660-672` | minstret never increments (retire/event inputs of `cs_registers` tied to 0) | `sim/tests_2/rtl_bug_minstret_write_order/`, `sim/tests_2/rtl_bug_minstret_count/` |
 | KUDU-020 | **Fixed** (`d88c674`) | CSR | `rtl/cs_registers.sv:133,148` | `RV32IEnabled = ~CHERIoTEn` is 32 bits wide, so misa bits 31:9 read as 1 (MXL=3); X differs between PMODE=0 and RV32 builds | `sim/tests_2/rtl_bug_misa_value/` |
 | KUDU-021 | **Fixed** (`802d481`) | Debug | `rtl/issuer.sv:775`, `rtl/cs_registers.sv:768-773,1744-1749` | `ebreak` in debug mode overwrites dpc/dcsr.cause (ebreakm=1) or traps to mtvec (ebreakm=0) instead of halting again | `sim/tests_2/rtl_bug_debug_mode/` |
 | KUDU-022 | **Fixed** (`d88c674`) | Debug/trap | `rtl/issuer.sv:807,820` | Exceptions in debug mode run the M-mode handler at mtvec (no debug exception address) | `sim/tests_2/rtl_bug_debug_mode/` |
@@ -879,8 +879,9 @@ Their local testbenches are run with
 
 ## KUDU-019: minstret never increments
 
-- **Status:** Open; reproduced on `6378440` on 2026-10-19 (conf1, conf2,
-  conf3).
+- **Status:** Fixed 2026-12-12 (minstret only; the other event inputs stay
+  tied off and MHPMCounterNum is 0); reproduced on `6378440` on 2026-10-19
+  (conf1, conf2, conf3).
 - **Location:** `rtl/kudu_top.sv:660-672` ties `instr_ret_i`,
   `instr_ret_compressed_i`, `mem_load_i`, `mem_store_i`, `jump_i`,
   `branch_i`, `iside_wait_i`, `mul_wait_i`, `div_wait_i` and related
@@ -899,7 +900,17 @@ Their local testbenches are run with
   from the commit stage's retire count. Kudu is dual-issue, so the counter
   must also accept an increment of 2 per cycle. Drive the other event
   inputs, or make the corresponding counters read-only zero.
-- **Reproducer:** `sim/tests_2/rtl_bug_minstret_write_order/` (PMODE=1).
+- **Fix:** `instr_ret_i` carries the number of instructions retired per
+  cycle: scoreboard entries committed without an error, plus instructions
+  with no entry (branches, fence, fence.i, mret, dret, wfi), which each
+  entry counts in its new `nloc` field or the issuer holds in `loc_pend_q`
+  until the scoreboard drains (dropped on a commit flush). The AMO read
+  entry does not count (`ret` = 0). minstret/minstreth accesses take the
+  serialized CSR path, so reads see all older instructions and a write is
+  not incremented by its own instruction.
+- **Reproducer:** `sim/tests_2/rtl_bug_minstret_write_order/` (PMODE=1);
+  `sim/tests_2/rtl_bug_minstret_count/` (RV32, PMODE=0; branches, AMO,
+  faulting load, ecall, local-count stall).
 - **Evidence:** `/home/scratch/fortress/kunyanliu/kudu_temp/rtl_review5_z93jS7Dl/csr/rtl_minstret_write_order_20261019_124955_1688594/`
   (conf1), `..._125030_1689884/` (conf2), `..._125056_1691131/` (conf3).
   Each has `default/` and `delayed/` failing and `sail/` passing.

@@ -71,6 +71,7 @@ module issuer import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; # (
   output logic [1:0]       sbdfifo_wr_valid_o,
   output sbd_fifo_t        sbdfifo_wdata0_o,  
   output sbd_fifo_t        sbdfifo_wdata1_o,  
+  output logic [NLocW-1:0] loc_ret_cnt_o,
 
   // branch unit interface
   input  branch_info_t     branch_info_i,
@@ -357,8 +358,10 @@ module issuer import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; # (
   // ir0 could be local (no write to scoreboard)
   assign sbdfifo_wdata0_o.pl   = cmplx_sbd_wr_i ? cmplx_sbd_wdata_i.pl : (ir_fifo_wr[0] ? ir0_pl_sel : ir1_pl_sel);
   assign sbdfifo_wdata0_o.pc   = cmplx_sbd_wr_i ? cmplx_sbd_wdata_i.pc : (ir_fifo_wr[0] ? ir0_dec.pc : ir1_dec.pc);
+  assign sbdfifo_wdata0_o.ret  = cmplx_sbd_wr_i ? cmplx_sbd_wdata_i.ret : 1'b1;
   assign sbdfifo_wdata1_o.pl   = ir1_pl_sel;
   assign sbdfifo_wdata1_o.pc   = ir1_dec.pc;
+  assign sbdfifo_wdata1_o.ret  = 1'b1;
 
   // regfile read address, will mux expanded rf_rdata into target pipelines	 
   assign ira_rf_raddr2.a0 = ira_dec_i.rs1;
@@ -526,6 +529,47 @@ module issuer import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; # (
   logic [31:0]     special_pc_q, ir0_nxt_pc_q;
   special_case_e   special_case_comb, special_case_q;
   logic            special_setpc_q;
+
+  // Local instructions (no scoreboard entry) retire only once all older entries commit:
+  // they are counted in the next entry (nloc), or held in loc_pend_q until the scoreboard
+  // drains. A commit flush drops loc_pend_q, which only holds younger instructions.
+  localparam int unsigned NLocMax = 2**NLocW - 1;
+
+  logic [1:0]       ir_loc_ret;
+  logic [NLocW-1:0] loc_pend_d, loc_pend_q;
+  logic             loc_pend_rel, loc_pend_full;
+
+  assign ir_loc_ret[0] = ir0_issued & ~(|ir0_pl_sel[4:1]) & ~ir0_dec.is_cmplx &
+                         ~(ir0_special_issued & (special_case_q == SYSCTL) &
+                           (sysctl_q.ebrk | sysctl_q.ecall));
+  assign ir_loc_ret[1] = ir1_issued & ~(|ir1_pl_sel[4:1]);
+
+  assign sbdfifo_wdata0_o.nloc = loc_pend_q + NLocW'(ir_loc_ret[0] & ir_fifo_wr[1] & ~ir_fifo_wr[0]);
+  assign sbdfifo_wdata1_o.nloc = '0;
+
+  assign loc_pend_rel  = ~sbdfifo_wr_valid_o[0] & ~sbdfifo_rd_valid_i[0] & ~cmt_err_i;
+  assign loc_ret_cnt_o = loc_pend_rel ? loc_pend_q : '0;
+
+  // stall local instructions on ir0 before loc_pend_q can overflow (+2 per cycle)
+  assign loc_pend_full = (loc_pend_q > NLocW'(NLocMax - 2));
+
+  always_comb begin
+    if (cmt_flush_o)
+      loc_pend_d = '0;
+    else if (sbdfifo_wr_valid_o[0])
+      loc_pend_d = NLocW'(ir_loc_ret[1] & ir_fifo_wr[0] & ~ir_fifo_wr[1]);
+    else if (loc_pend_rel)
+      loc_pend_d = NLocW'(ir_loc_ret[0]) + NLocW'(ir_loc_ret[1]);
+    else
+      loc_pend_d = loc_pend_q + NLocW'(ir_loc_ret[0]) + NLocW'(ir_loc_ret[1]);
+  end
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (~rst_ni)
+      loc_pend_q <= '0;
+    else
+      loc_pend_q <= loc_pend_d;
+  end
 
   always_ff @(posedge clk_i or negedge rst_ni) begin 
     if (!rst_ni) begin
@@ -781,7 +825,8 @@ module issuer import super_pkg::*; import cheri_pkg::*; import csr_pkg::*; # (
   // don't issue if sbdfifo goes full 
   assign normal_ex_enable[0] = sbdfifo_wr_rdy_i[0] & (ctrl_fsm_cs[CSM_DECODE] &
                                ir_valid_i[0] & ~ir_hazard[0] &
-                               ~(handle_special | cmt_err_i));
+                               ~(handle_special | cmt_err_i)) &
+                               ~(loc_pend_full & (ir0_dec.pl_type == PL_LOCAL));
   
   assign normal_ex_enable[1] = sbdfifo_wr_rdy_i[1] & ctrl_fsm_cs[CSM_DECODE] & 
                                ir_valid_i[1] & ~ir_hazard[1] & 

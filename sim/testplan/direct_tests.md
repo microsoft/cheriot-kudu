@@ -161,7 +161,8 @@ time of writing; the authoritative status is in the bug logs.
 | rtl_bug_cap_misaligned_mtval | 015 | 2 | stock, regr | PASS |
 | rtl_bug_mshwm_csr_store_order | 016 | 2 | stock, regr | PASS |
 | rtl_bug_csr_asr_allowlist | 017, 018 | 2 | stock, regr | PASS |
-| rtl_bug_minstret_write_order | 019 | 2 | stock, regr | XFAIL (019 Open) |
+| rtl_bug_minstret_write_order | 019 | 2 | stock, regr | PASS |
+| rtl_bug_minstret_count | 019 | 3 | stock, regr | PASS |
 | rtl_bug_misa_value | 020 | 3 | stock, regr | PASS |
 | rtl_bug_debug_mode | 021–025 | 2 | stock, regr | PASS |
 | rtl_bug_misaligned_sc_rv32 | 031 | 4 | stock, regr | PASS |
@@ -233,8 +234,12 @@ output lines and the pre-fix symptom.
 - **rtl_bug_csr_asr_allowlist** (KUDU-017, 018): counter CSR writes need
   PCC.ASR; an unimplemented CSR without ASR must be an illegal instruction, not
   a CHERI fault.
-- **rtl_bug_minstret_write_order** (KUDU-019, Open): minstret must increment
-  as instructions retire (its retire inputs are tied to 0 on HEAD).
+- **rtl_bug_minstret_write_order** (KUDU-019): minstret must increment as
+  instructions retire (0, 5, 7 around csrw minstret).
+- **rtl_bug_minstret_count** (KUDU-019): the minstret difference must be
+  exact around csrw minstret, a mixed sequence (branches, mul/div, loads and
+  stores, jal, fence, fence.i, AMO), a faulting load with younger branches,
+  ecall, and 20 branches issued behind a divide.
 - **rtl_bug_misa_value** (KUDU-020): misa must read back the implemented
   extensions only, on rv32, PMODE=0 and PMODE=1.
 - **rtl_bug_umode_priv** (KUDU-034, 038): MRET and WFI must trap in U-mode;

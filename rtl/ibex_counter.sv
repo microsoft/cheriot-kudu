@@ -3,12 +3,14 @@ module ibex_counter #(
   // When set `counter_val_upd_o` provides an incremented version of the counter value, otherwise
   // the output is hard-wired to 0. This is required to allow Xilinx DSP inference to work
   // correctly. When `ProvideValUpd` is set no DSPs are inferred.
-  parameter bit ProvideValUpd = 0
+  parameter bit ProvideValUpd = 0,
+  // counter_inc_i is the amount added each cycle
+  parameter int unsigned IncWidth = 1
 ) (
   input  logic        clk_i,
   input  logic        rst_ni,
 
-  input  logic        counter_inc_i,
+  input  logic [IncWidth-1:0] counter_inc_i,
   input  logic        counterh_we_i,
   input  logic        counter_we_i,
   input  logic [31:0] counter_val_i,
@@ -23,7 +25,7 @@ module ibex_counter #(
   logic [CounterWidth-1:0] counter_d;
 
   // Increment
-  assign counter_upd = counter[CounterWidth-1:0] + {{CounterWidth - 1{1'b0}}, 1'b1};
+  assign counter_upd = counter[CounterWidth-1:0] + CounterWidth'(counter_inc_i);
 
   // Update
   always_comb begin
@@ -39,7 +41,7 @@ module ibex_counter #(
     // Next value logic
     if (we) begin
       counter_d = counter_load[CounterWidth-1:0];
-    end else if (counter_inc_i) begin
+    end else if (|counter_inc_i) begin
       counter_d = counter_upd[CounterWidth-1:0];
     end else begin
       counter_d = counter[CounterWidth-1:0];

@@ -96,7 +96,7 @@ highest-priority one wins (special_case_e in super_pkg.sv):
 | 2 | DEBUG | Debug request; EBREAK when dcsr.ebreakm/ebreaku is set; trigger (breakpoint) match; end of a single step. Not taken in debug mode. | Enter debug mode at DmHaltAddr |
 | 3 | EXEC (issue) | IR0 error: illegal instruction, fetch error, CHERI register/permission/bounds/ASR violation, CJALR target-check error (when CJALRErrEn = 1), DRET outside debug mode, MRET outside M mode, WFI in U mode with mstatus.TW set | Jump to mtvec, or DmExcAddr in debug mode |
 | 4 | IRQ | Pending interrupt that is enabled (mstatus.MIE, or U mode). Not taken in debug mode or while single-stepping. | Jump to mtvec (direct mode only) |
-| 5 | SYSCTL | ECALL, EBREAK, MRET, DRET, FENCE.I, WFI; CSR writes to mstatus or mie; any CSR instruction that accesses [cpu_ctrl](../config/cpu-ctrl.md), including reads | Issue alone. ECALL, EBREAK, MRET, DRET and FENCE.I redirect fetch; WFI sleeps. |
+| 5 | SYSCTL | ECALL, EBREAK, MRET, DRET, FENCE.I, WFI; CSR writes to mstatus or mie; any CSR instruction that accesses [cpu_ctrl](../config/cpu-ctrl.md), minstret or minstreth, including reads | Issue alone. ECALL, EBREAK, MRET, DRET and FENCE.I redirect fetch; WFI sleeps. |
 | 6 | CMPLX | AMO read-modify-write instruction (RV32A = 1). LR/SC are issued normally through the LS pipeline. | Issue alone to the complex-instruction unit |
 | 7 | STEP | Single-step (dcsr.step) outside debug mode | Issue one instruction alone, then enter debug (case 2) |
 

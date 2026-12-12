@@ -7,6 +7,15 @@ instructions until they commit. For every instruction it sends to an EX
 pipeline, the issuer writes the pipeline ID and PC into the scoreboard, up
 to two per cycle.
 
+Each entry also carries two fields for minstret. `nloc` counts the
+instructions without an entry (branches, FENCE, FENCE.I, MRET, DRET, WFI)
+issued just before it; they retire when the entry commits, even if the
+entry itself raises an exception. `ret` is 0 only for the read phase of an
+AMO, so an AMO counts once. Such instructions issued after the youngest
+entry are held in the issuer and counted once the scoreboard drains, or
+dropped on a commit flush. If 14 are held, the issuer stops issuing them
+until the scoreboard drains.
+
 ## Commit
 
 The committer monitors the head of the scoreboard FIFO and the completion

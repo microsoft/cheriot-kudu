@@ -40,6 +40,7 @@ module committer import super_pkg::*; # (
   output logic [31:0]       cmt_regwr_o,
   output logic              cmt_err_o,
   output exc_info_t         cmt_err_info_o,
+  output logic [RetCntW-1:0] cmt_ret_cnt_o,
 
   // Write ports
   output logic [4:0]        rf_waddr0_o,
@@ -102,6 +103,15 @@ module committer import super_pkg::*; # (
   assign sbd_deq[1] = sbd_deq[0] & instr_avail[1] & ~sbd_same_pl;
 
   assign sbdfifo_rd_rdy_o = sbd_deq;
+
+  // retired this cycle: committed entries without error, plus the local instructions
+  // issued before each entry (also for an erred entry, as they are older)
+  logic [RetCntW-1:0] ret_cnt0, ret_cnt1;
+  assign ret_cnt0 = RetCntW'(sbdfifo_rdata0_i.nloc) + RetCntW'(sbdfifo_rdata0_i.ret & ~instr_err[0]);
+  assign ret_cnt1 = RetCntW'(sbdfifo_rdata1_i.nloc) + RetCntW'(sbdfifo_rdata1_i.ret & ~instr_err[1]);
+
+  assign cmt_ret_cnt_o = (sbd_deq[0] ? ret_cnt0 : '0) +
+                         ((sbd_deq[1] & ~instr_err[0]) ? ret_cnt1 : '0);
 
   // Dequeuing (generate rdy output to) each pipeline
   assign alupl0_rdy_o = (sbd_deq[0] & instr0_pl_sel[1]) | (sbd_deq[1] & instr1_pl_sel[1]);

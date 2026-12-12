@@ -141,9 +141,17 @@ package super_pkg;
     logic [1:0]      alt_id;
   } ir_dec_t;
 
+  // Retirement counting (minstret). Instructions with no scoreboard entry (branches, fence,
+  // fence.i, mret, dret, wfi) retire at issue; nloc carries how many of them were issued
+  // between the previous entry and this one, so they are counted when this entry commits.
+  parameter int unsigned NLocW   = 4;
+  parameter int unsigned RetCntW = 6;   // up to 2 x (nloc + 1) per cycle
+
   typedef struct packed {
-    logic [4:0]  pl;
-    logic [31:0] pc;              // for simulation debug only
+    logic [4:0]       pl;
+    logic [NLocW-1:0] nloc;       // instructions retired at issue just before this entry
+    logic             ret;        // entry retires an instruction (0 for the AMO read phase)
+    logic [31:0]      pc;         // for simulation debug only
   } sbd_fifo_t;
 
   typedef struct packed {
